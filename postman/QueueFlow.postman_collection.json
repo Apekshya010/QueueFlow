@@ -8,7 +8,11 @@
     { "key": "baseUrl", "value": "http://127.0.0.1:3000" },
     { "key": "happyJobId", "value": "" },
     { "key": "failedJobId", "value": "" },
-    { "key": "retryJobId", "value": "" }
+    { "key": "retryJobId", "value": "" },
+    { "key": "csvJobId", "value": "" },
+    { "key": "csvOutsideJobId", "value": "" },
+    { "key": "reportJobId", "value": "" },
+    { "key": "dataJobId", "value": "" }
   ],
   "item": [
     {
@@ -566,10 +570,10 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"type\": \"CSV_PROCESSING\",\n  \"payload\": {}\n}"
+              "raw": "{\n  \"type\": \"CSV_PROCESSING\",\n  \"payload\": {\n    \"fileName\": \"employees.csv\"\n  }\n}"
             },
             "url": "{{baseUrl}}/api/jobs",
-            "description": "Accepted and queued. The CSV processor currently acknowledges the job."
+            "description": "Reads samples/employees.csv. fileUrl is ignored. The worker must be running."
           }
         },
         {
@@ -590,11 +594,15 @@
                 "type": "text/javascript",
                 "exec": [
                   "const job = pm.response.json().data;",
-                  "pm.test('CSV processor ran', function () {",
+                  "pm.test('CSV rows and preview', function () {",
                   "  pm.response.to.have.status(200);",
                   "  pm.expect(job.type).to.eql('CSV_PROCESSING');",
                   "  pm.expect(job.status).to.eql('completed');",
-                  "  pm.expect(job.result.message).to.eql('CSV_PROCESSING processor ran');",
+                  "  pm.expect(job.result.rowCount).to.eql(30);",
+                  "  pm.expect(job.result.columns).to.eql(['name', 'email', 'department']);",
+                  "  pm.expect(job.result.preview.length).to.eql(5);",
+                  "  pm.expect(job.result.preview[0].name).to.eql('Rivera, Alex');",
+                  "  pm.expect(job.result.preview[0].department).to.eql('Research, Lab');",
                   "});"
                 ]
               }
@@ -604,7 +612,71 @@
             "method": "GET",
             "header": [],
             "url": "{{baseUrl}}/api/jobs/{{csvJobId}}",
-            "description": "Waits 1 second. The worker must be running."
+            "description": "Waits 1 second. Expects 30 rows, the three columns, and a five-row preview."
+          }
+        },
+        {
+          "name": "Submit CSV outside samples",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('202 for a path outside samples', function () {",
+                  "  pm.response.to.have.status(202);",
+                  "  pm.expect(body.data.jobId).to.be.a('string');",
+                  "});",
+                  "pm.collectionVariables.set('csvOutsideJobId', body.data.jobId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"CSV_PROCESSING\",\n  \"payload\": {\n    \"fileName\": \"../package.json\"\n  },\n  \"options\": {\n    \"attempts\": 1\n  }\n}"
+            },
+            "url": "{{baseUrl}}/api/jobs",
+            "description": "The job is accepted, then the worker fails it because the file leaves samples."
+          }
+        },
+        {
+          "name": "Get CSV outside samples",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "await new Promise((resolve) => setTimeout(resolve, 1000));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const job = pm.response.json().data;",
+                  "pm.test('path outside samples failed', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(job.status).to.eql('failed');",
+                  "  pm.expect(job.attemptsMade).to.eql(1);",
+                  "  pm.expect(job.error).to.include('fileName must stay inside samples');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/jobs/{{csvOutsideJobId}}",
+            "description": "Waits 1 second. attempts is 1, so the job fails without backoff."
           }
         },
         {
