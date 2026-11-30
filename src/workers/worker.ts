@@ -1,3 +1,4 @@
+import { env } from "../config/env.js";
 import { UnrecoverableError, Worker, type Job } from "bullmq";
 import { disconnectDatabase } from "../config/database.js";
 import { disconnectRedis, redis } from "../config/redis.js";
@@ -9,12 +10,9 @@ import {
 } from "../modules/jobs/job.repository.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { processors } from "../processors/index.js";
-import { QUEUE_NAME } from "../queue/queue.constants.js";
+import { QUEUE_NAME, type QueueJobData } from "../queue/queue.constants.js";
 
-type QueueJobData = {
-  type: string;
-  payload: unknown;
-};
+const STORED_ERROR_LIMIT = 4000;
 
 const worker = new Worker<QueueJobData, Prisma.InputJsonObject>(
   QUEUE_NAME,
@@ -26,14 +24,14 @@ const worker = new Worker<QueueJobData, Prisma.InputJsonObject>(
 );
 
 async function processJob(job: Job<QueueJobData>): Promise<Prisma.InputJsonObject> {
-  const id = job.id;
+  const id = databaseIdOf(job);
 
   if (!id) {
     throw new UnrecoverableError("Job is missing an id");
   }
 
   try {
-    await markJobActive(id, job.attemptsMade);
+    await markJobActive(id, attemptNumberOf(job));
   } catch (error) {
     if (isMissingJob(error)) {
       console.error(`Job ${id} was not found in PostgreSQL`);
@@ -51,18 +49,18 @@ async function processJob(job: Job<QueueJobData>): Promise<Prisma.InputJsonObjec
     throw new Error("Unsupported job type");
   }
 
-  return processor(job.data.payload, id);
+  return storedResult(await processor(job.data.payload, id));
 }
 
 worker.on("completed", (job, result) => {
-  const id = job.id;
+  const id = databaseIdOf(job);
 
   if (!id) {
     console.error("Completed job is missing an id");
     return;
   }
 
-  markJobCompleted(id, result, job.attemptsMade)
+  markJobCompleted(id, result, attemptNumberOf(job))
     .then(() => {
       console.log(`Job ${id} completed`);
     })
@@ -72,7 +70,12 @@ worker.on("completed", (job, result) => {
 });
 
 worker.on("failed", (job, error) => {
-  const id = job?.id;
+  if (!job) {
+    console.error("Failed job is missing");
+    return;
+  }
+
+  const id = databaseIdOf(job);
 
   if (!id) {
     console.error("Failed job is missing an id");
@@ -82,7 +85,7 @@ worker.on("failed", (job, error) => {
   const maxAttempts = job.opts.attempts ?? 1;
   const terminal = job.attemptsMade >= maxAttempts;
 
-  markJobAttemptEnded(id, error.message, job.attemptsMade, terminal)
+  markJobAttemptEnded(id, storedError(error), attemptNumberOf(job), terminal)
     .then(() => {
       console.log(`Job ${id} ${terminal ? "failed" : "waiting"}`);
     })
@@ -98,6 +101,58 @@ worker.on("error", (error: Error) => {
 worker.on("ready", () => {
   console.log(`QueueFlow worker listening on queue ${QUEUE_NAME}`);
 });
+
+function storedResult(value: unknown): Prisma.InputJsonObject {
+  let serialized: string;
+
+  try {
+    serialized = JSON.stringify(value);
+  } catch {
+    throw new Error("Processor result is not JSON-serializable");
+  }
+
+  if (serialized === undefined) {
+    throw new Error("Processor result is not JSON-serializable");
+  }
+
+  const parsed: unknown = JSON.parse(serialized);
+
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("Processor result must be a JSON object");
+  }
+
+  return parsed as Prisma.InputJsonObject;
+}
+
+function storedError(error: unknown): string {
+  const message = error instanceof Error && error.message.trim().length > 0 ? error.message.trim() : "Job failed";
+
+  if (env.NODE_ENV !== "development" || !(error instanceof Error) || !error.stack) {
+    return message.slice(0, STORED_ERROR_LIMIT);
+  }
+
+  return error.stack.slice(0, STORED_ERROR_LIMIT);
+}
+
+function databaseIdOf(job: Job<QueueJobData>): string | undefined {
+  if (typeof job.data.jobId === "string" && job.data.jobId.length > 0) {
+    return job.data.jobId;
+  }
+
+  return job.id;
+}
+
+function attemptNumberOf(job: Job<QueueJobData>): number {
+  // attemptsStarted increments when the job becomes active. attemptsMade
+  // catches up only after that attempt finishes, so it is still 0 on the first run.
+  const started = job.attemptsStarted > 0 ? job.attemptsStarted : Math.max(job.attemptsMade, 1);
+  const offset =
+    typeof job.data.attemptOffset === "number" && job.data.attemptOffset > 0
+      ? job.data.attemptOffset
+      : 0;
+
+  return offset + started;
+}
 
 function reportUpdateError(id: string, error: unknown): void {
   if (isMissingJob(error)) {

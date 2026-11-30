@@ -46,22 +46,40 @@ The API listens on port 3000. PostgreSQL is on port 5432 and Redis is on port 63
 
 ## Submit a job
 
-`POST /api/jobs` accepts `SEND_EMAIL` only. The response is HTTP 202 as soon as the job is stored and queued. The worker, running separately, then marks that row active and, when the task finishes, completed. The queue job id is saved on the row as `bull_job_id`. If Redis cannot accept the job, that row is marked `FAILED` and the API returns HTTP 503.
+`POST /api/jobs` accepts `SEND_EMAIL`, `CSV_PROCESSING`, `GENERATE_REPORT`, and `DATA_PROCESSING`. Any other `type` is HTTP 400 and is not stored. The response is HTTP 202 as soon as the job is stored and queued. The worker, running separately, then marks that row active and, when the task finishes, completed. The queue job id is saved on the row as `bull_job_id`. If Redis cannot accept the job, that row is marked `FAILED` and the API returns HTTP 503.
+
+`SEND_EMAIL` simulates sending an email. `CSV_PROCESSING` reads a file from the `samples` directory. `payload.fileName` defaults to `employees.csv`. The name must resolve inside `samples`; a value such as `../package.json` fails the job. `payload.fileUrl` is ignored and is not fetched. The result is `{ rowCount, columns, preview }`, and `preview` has at most five rows. An empty file, a blank or duplicate header column, or a row with the wrong number of columns fails the job. `GENERATE_REPORT` and `DATA_PROCESSING` are registered and complete with a message that they ran. Their real work comes in the following steps.
 
 ```powershell
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/jobs -ContentType "application/json" -Body '{"type":"SEND_EMAIL","payload":{"to":"test@example.com","subject":"Welcome","body":"Welcome to QueueFlow!"}}'
 ```
 
-`options.attempts` is optional (default 3, maximum 5). Other option fields, including `priority`, are ignored until a later phase.
+`options.attempts` is optional (default 3, maximum 5). A failed attempt is retried by BullMQ with exponential backoff: 1 second, then 2 seconds, then 4 seconds. The job row returns to `waiting` while retries remain, and the latest error stays on the row. When the last attempt fails, the row becomes `failed`. The API does not enqueue the retry itself. Other option fields, including `priority`, are ignored until a later phase.
 
-## Test in Postman
+`payload.failOnce: true` is a dev hook for `SEND_EMAIL`. The first attempt in the current worker process throws `Simulated first-attempt failure`. The next attempt sends the email, so `to`, `subject`, and `body` still have to be present. Restarting the worker clears that memory.
 
-Import `postman/QueueFlow.postman_collection.json` with Postman's Import button. `GET /api/jobs` lists jobs newest first. `GET /api/jobs/:id` returns one job, including its payload and result. After each send, the `jobId` in the 202 response is the id those routes use.
+## Response contract
 
-1. With `npm run dev` and `npm run worker` both running, send **Submit welcome email**. The response is HTTP 202 and `status` is `waiting` immediately. Refresh the row. It becomes `COMPLETED`, `attempts_made` is 1, `result` is `{ "message": "Email sent successfully" }`, and both `started_at` and `completed_at` are filled.
-2. Stop the worker terminal with Ctrl+C. Send **Submit welcome email** again. Wait a few seconds and refresh Prisma Studio. That new row stays `WAITING`.
-3. Run `npm run worker` again. Refresh the same row. The worker picks it up and it becomes `COMPLETED`.
-4. With the worker running, send **Submit email missing to**. The API still returns 202. The row then becomes `FAILED` with error `Missing required field: to`. `attempts` is 1 in that request, so it does not retry.
+Submit and retry return `202` with `{ success, message, data: { jobId, status: "waiting" } }`. That status is the state the API assigned when it accepted the job. A later GET shows `active`, `completed`, or `failed` after the worker moves the row.
+
+Reads return `200` with `{ success, data }`. A job's `id` in a read is the same value as `jobId` from submit. List data is `{ items, page, pageSize, total }`. An empty list is `items: []` with `total: 0`. Detail adds `payload`, `result`, `error`, and `priority`. Attempts are an array ordered by `attemptNumber`.
+
+Errors return `{ success: false, message }`. In development the body also includes `stack`. Unknown and malformed ids are `404`. A query or body Zod rejects is `400`. Retry of a job that is not `failed` is `409`.
+
+There is no cancel endpoint in this phase. While BullMQ is waiting out a backoff, PostgreSQL status is `waiting`.
+
+## Phase 3 milestone in Postman
+
+Import `postman/QueueFlow.postman_collection.json`. If an older copy is already imported, import this file again and replace it. `npm run dev` and `npm run worker` both have to be running. Leave the worker running through folder 3. Restarting it clears the `failOnce` memory, and the manual retry then fails again.
+
+Open the collection and choose **Run**. Run all four folders in order. Requests that need the worker to finish wait before they send. The Tests tab of each request shows pass or fail.
+
+You can also send the requests yourself from top to bottom. Wait about 1 second after the welcome email, about 6 seconds after the missing-`to` email, and about 1 second after the fail-once email and after its retry. If a check still shows `waiting`, send that request again.
+
+1. **Happy path.** Submit returns `202` and `waiting`. The detail then shows `completed`, `attemptsMade` 1, and `result.message` `Email sent successfully`. The completed filter lists that job and omits `payload` and `result`. Attempts has one completed row.
+2. **Exhausted retries.** The missing-`to` job uses 3 attempts. It returns to `waiting` between them, then ends `failed` with `attemptsMade` 3. The error contains `Missing required field: to`. Attempts are rows 1, 2, and 3, all `failed`.
+3. **Manual retry.** `failOnce` with `attempts` 1 ends `failed`. Retry returns `202` and `waiting`, then the same job becomes `completed` with `attemptsMade` 2. Attempt 1 stays `failed` and attempt 2 is `completed`. Retrying that completed job returns `409`.
+4. **Rejections.** A bad `status` query and an unknown job type return `400`. An unknown id returns `404`.
 
 ## List and fetch jobs
 
@@ -69,9 +87,15 @@ Import `postman/QueueFlow.postman_collection.json` with Postman's Import button.
 
 Optional query params: `status` (`waiting`, `active`, `completed`, `failed`), `type`, `page` (default 1), and `pageSize` (default 20, maximum 100). An invalid query is HTTP 400.
 
-`GET /api/jobs/:id` returns the same fields plus `payload`, `result`, `error`, and `priority`. An unknown or malformed id is HTTP 404.
+`GET /api/jobs/:id` returns the same fields plus `payload`, `result`, `error`, and `priority`. `result` is the processor's JSON object, stored unchanged. `error` is empty when the job succeeded. When it failed, `error` is the message, and in development it also includes the stack, truncated to 4000 characters. The same text is stored on that attempt. An unknown or malformed id is HTTP 404.
+
+`GET /api/jobs/:id/attempts` returns that job's execution attempts in order. Each attempt has `id`, `attemptNumber`, `status`, `error`, `startedAt`, and `completedAt`. A job that has not started returns an empty list. An unknown id is HTTP 404.
+
+`POST /api/jobs/:id/retry` queues a failed job again. The response is HTTP 202 and the row returns to `waiting`. Earlier attempt rows stay in place, and the next run continues the attempt numbers. Waiting, active, and completed jobs return HTTP 409. An unknown id is HTTP 404. The new queue job gets a new BullMQ id and the original `maxAttempts`.
 
 ```powershell
 curl.exe "http://127.0.0.1:3000/api/jobs?status=completed&page=1&pageSize=20"
 curl.exe http://127.0.0.1:3000/api/jobs/<jobId>
+curl.exe http://127.0.0.1:3000/api/jobs/<jobId>/attempts
+curl.exe -X POST http://127.0.0.1:3000/api/jobs/<jobId>/retry
 ```

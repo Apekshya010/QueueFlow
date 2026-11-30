@@ -1,7 +1,19 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { JobStatus } from "../../generated/prisma/client.js";
+import { JOB_TYPES } from "../../queue/queue.constants.js";
 import { addJob } from "../../queue/queue.factory.js";
-import { createJob, findJobById, findJobs, markJobFailed, setBullJobId } from "./job.repository.js";
+import {
+  claimFailedJob,
+  createJob,
+  findJobAttempts,
+  findJobById,
+  findJobForRetry,
+  findJobId,
+  findJobs,
+  markJobFailed,
+  setBullJobId,
+} from "./job.repository.js";
 
 export class EnqueueFailedError extends Error {
   readonly statusCode = 503;
@@ -13,7 +25,7 @@ export class EnqueueFailedError extends Error {
 }
 
 const submitJobSchema = z.object({
-  type: z.literal("SEND_EMAIL"),
+  type: z.enum(JOB_TYPES),
   payload: z.record(z.string(), z.json()),
   options: z
     .object({
@@ -44,6 +56,11 @@ const publicToDbStatus = {
 
 export type ListJobsQuery = z.infer<typeof listJobsQuerySchema>;
 
+export type RetryJobResult =
+  | { outcome: "missing" }
+  | { outcome: "conflict" }
+  | { outcome: "queued"; id: string; status: JobStatus };
+
 export function parseSubmitJob(body: unknown): SubmitJobInput {
   return submitJobSchema.parse(body);
 }
@@ -69,6 +86,8 @@ export async function submitJob(input: SubmitJobInput) {
       {
         type: job.type,
         payload: input.payload,
+        jobId: job.id,
+        attemptOffset: 0,
       },
       {
         jobId: job.id,
@@ -82,6 +101,51 @@ export async function submitJob(input: SubmitJobInput) {
   }
 
   return setBullJobId(job.id, job.id);
+}
+
+export async function retryFailedJob(id: string): Promise<RetryJobResult> {
+  const job = await findJobForRetry(id);
+
+  if (!job) {
+    return { outcome: "missing" };
+  }
+
+  if (job.status !== "FAILED") {
+    return { outcome: "conflict" };
+  }
+
+  const claimed = await claimFailedJob(id);
+
+  if (!claimed) {
+    const current = await findJobForRetry(id);
+    return current ? { outcome: "conflict" } : { outcome: "missing" };
+  }
+
+  const bullJobId = randomUUID();
+
+  try {
+    await addJob(
+      job.type,
+      {
+        type: job.type,
+        payload: job.payload,
+        jobId: job.id,
+        attemptOffset: job.attemptsMade,
+      },
+      {
+        jobId: bullJobId,
+        attempts: job.maxAttempts,
+      },
+    );
+  } catch (error) {
+    const message = errorText(error);
+    await markJobFailed(job.id, message);
+    throw new EnqueueFailedError(message);
+  }
+
+  const queued = await setBullJobId(job.id, bullJobId);
+
+  return { outcome: "queued", id: queued.id, status: queued.status };
 }
 
 export async function listJobs(query: ListJobsQuery) {
@@ -108,6 +172,25 @@ export async function getJob(id: string) {
   }
 
   return toJobDetail(job);
+}
+
+export async function listJobAttempts(id: string) {
+  const job = await findJobId(id);
+
+  if (!job) {
+    return null;
+  }
+
+  const attempts = await findJobAttempts(id);
+
+  return attempts.map((attempt) => ({
+    id: attempt.id,
+    attemptNumber: attempt.attemptNumber,
+    status: attempt.status.toLowerCase(),
+    error: attempt.error,
+    startedAt: attempt.startedAt,
+    completedAt: attempt.completedAt,
+  }));
 }
 
 function toListItem(job: {

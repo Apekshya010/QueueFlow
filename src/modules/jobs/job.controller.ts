@@ -3,11 +3,13 @@ import { ZodError } from "zod";
 import { HttpError } from "../../middleware/error.middleware.js";
 import {
   getJob,
+  listJobAttempts,
   listJobs,
   parseJobId,
   parseListJobsQuery,
   parseSubmitJob,
   submitJob,
+  retryFailedJob,
   type ListJobsQuery,
   type SubmitJobInput,
 } from "./job.service.js";
@@ -34,7 +36,7 @@ export function postJob(req: Request, res: Response, next: NextFunction): void {
         message: "Job submitted successfully",
         data: {
           jobId: job.id,
-          status: job.status.toLowerCase(),
+          status: "waiting",
         },
       });
     })
@@ -91,6 +93,75 @@ export function getJobById(req: Request, res: Response, next: NextFunction): voi
       res.status(200).json({
         success: true,
         data: job,
+      });
+    })
+    .catch(next);
+}
+
+export function getJobAttempts(req: Request, res: Response, next: NextFunction): void {
+  let id: string;
+
+  try {
+    id = parseJobId(firstParam(req.params.id));
+  } catch (error) {
+    if (error instanceof ZodError) {
+      next(new HttpError(404, "Job not found"));
+      return;
+    }
+
+    next(error);
+    return;
+  }
+
+  listJobAttempts(id)
+    .then((attempts) => {
+      if (!attempts) {
+        next(new HttpError(404, "Job not found"));
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        data: attempts,
+      });
+    })
+    .catch(next);
+}
+
+export function postJobRetry(req: Request, res: Response, next: NextFunction): void {
+  let id: string;
+
+  try {
+    id = parseJobId(firstParam(req.params.id));
+  } catch (error) {
+    if (error instanceof ZodError) {
+      next(new HttpError(404, "Job not found"));
+      return;
+    }
+
+    next(error);
+    return;
+  }
+
+  retryFailedJob(id)
+    .then((result) => {
+      if (result.outcome === "missing") {
+        next(new HttpError(404, "Job not found"));
+        return;
+      }
+
+      if (result.outcome === "conflict") {
+        next(new HttpError(409, "Only failed jobs can be retried"));
+        return;
+      }
+
+      res.status(202).json({
+        success: true,
+        message: "Job retry submitted",
+        data: {
+          jobId: result.id,
+          status: "waiting",
+        },
       });
     })
     .catch(next);
