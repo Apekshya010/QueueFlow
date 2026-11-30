@@ -537,6 +537,205 @@
           }
         }
       ]
+    },
+    {
+      "name": "5. Registered job types",
+      "item": [
+        {
+          "name": "Submit CSV processing",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('202 for CSV_PROCESSING', function () {",
+                  "  pm.response.to.have.status(202);",
+                  "  pm.expect(body.success).to.eql(true);",
+                  "  pm.expect(body.data.status).to.eql('waiting');",
+                  "  pm.expect(body.data.jobId).to.be.a('string');",
+                  "});",
+                  "pm.collectionVariables.set('csvJobId', body.data.jobId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"CSV_PROCESSING\",\n  \"payload\": {}\n}"
+            },
+            "url": "{{baseUrl}}/api/jobs",
+            "description": "Accepted and queued. The CSV processor currently acknowledges the job."
+          }
+        },
+        {
+          "name": "Get CSV job",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "await new Promise((resolve) => setTimeout(resolve, 1000));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const job = pm.response.json().data;",
+                  "pm.test('CSV processor ran', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(job.type).to.eql('CSV_PROCESSING');",
+                  "  pm.expect(job.status).to.eql('completed');",
+                  "  pm.expect(job.result.message).to.eql('CSV_PROCESSING processor ran');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/jobs/{{csvJobId}}",
+            "description": "Waits 1 second. The worker must be running."
+          }
+        },
+        {
+          "name": "Submit report",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('202 for GENERATE_REPORT', function () {",
+                  "  pm.response.to.have.status(202);",
+                  "  pm.expect(body.data.status).to.eql('waiting');",
+                  "});",
+                  "pm.collectionVariables.set('reportJobId', body.data.jobId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"GENERATE_REPORT\",\n  \"payload\": {}\n}"
+            },
+            "url": "{{baseUrl}}/api/jobs",
+            "description": "Accepted and queued. The report processor currently acknowledges the job."
+          }
+        },
+        {
+          "name": "Get report job",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "await new Promise((resolve) => setTimeout(resolve, 1000));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const job = pm.response.json().data;",
+                  "pm.test('report processor ran', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(job.type).to.eql('GENERATE_REPORT');",
+                  "  pm.expect(job.status).to.eql('completed');",
+                  "  pm.expect(job.result.message).to.eql('GENERATE_REPORT processor ran');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/jobs/{{reportJobId}}",
+            "description": "Waits 1 second. The worker must be running."
+          }
+        },
+        {
+          "name": "Submit data processing",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('202 for DATA_PROCESSING', function () {",
+                  "  pm.response.to.have.status(202);",
+                  "  pm.expect(body.data.status).to.eql('waiting');",
+                  "});",
+                  "pm.collectionVariables.set('dataJobId', body.data.jobId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"DATA_PROCESSING\",\n  \"payload\": {}\n}"
+            },
+            "url": "{{baseUrl}}/api/jobs",
+            "description": "Accepted and queued. The data processor currently acknowledges the job."
+          }
+        },
+        {
+          "name": "Get data processing job",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "await new Promise((resolve) => setTimeout(resolve, 1000));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const job = pm.response.json().data;",
+                  "pm.test('data processor ran', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(job.type).to.eql('DATA_PROCESSING');",
+                  "  pm.expect(job.status).to.eql('completed');",
+                  "  pm.expect(job.result.message).to.eql('DATA_PROCESSING processor ran');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/jobs/{{dataJobId}}",
+            "description": "Waits 1 second. The worker must be running."
+          }
+        }
+      ]
     }
   ]
 }

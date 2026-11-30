@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { JobStatus } from "../../generated/prisma/client.js";
+import { JOB_TYPES } from "../../queue/queue.constants.js";
 import { addJob } from "../../queue/queue.factory.js";
 import {
   claimFailedJob,
@@ -24,7 +25,7 @@ export class EnqueueFailedError extends Error {
 }
 
 const submitJobSchema = z.object({
-  type: z.literal("SEND_EMAIL"),
+  type: z.enum(JOB_TYPES),
   payload: z.record(z.string(), z.json()),
   options: z
     .object({
