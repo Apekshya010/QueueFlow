@@ -10,9 +10,7 @@ export async function csvProcessingProcessor(
   jobId: string,
 ): Promise<Prisma.InputJsonObject> {
   const fileName = readFileName(payload);
-  const filePath = resolveSamplePath(fileName);
-  const text = await readSample(filePath, fileName);
-  const table = parseCsv(text);
+  const table = await readSampleTable(fileName);
   const preview = table.rows.slice(0, PREVIEW_LIMIT).map((row) => {
     const record: Record<string, string> = {};
 
@@ -48,6 +46,12 @@ function readFileName(payload: unknown): string {
   }
 
   return value.trim();
+}
+
+export async function readSampleTable(fileName: string): Promise<{ columns: string[]; rows: string[][] }> {
+  const filePath = resolveSamplePath(fileName);
+  const text = await readSample(filePath, fileName);
+  return parseCsv(text);
 }
 
 function resolveSamplePath(fileName: string): string {

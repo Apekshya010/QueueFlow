@@ -14,7 +14,9 @@
     { "key": "reportJobId", "value": "" },
     { "key": "reportEmptyJobId", "value": "" },
     { "key": "reportInvalidJobId", "value": "" },
-    { "key": "dataJobId", "value": "" }
+    { "key": "dataJobId", "value": "" },
+    { "key": "dataMessyJobId", "value": "" },
+    { "key": "dataUnknownJobId", "value": "" }
   ],
   "item": [
     {
@@ -901,10 +903,10 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"type\": \"DATA_PROCESSING\",\n  \"payload\": {}\n}"
+              "raw": "{\n  \"type\": \"DATA_PROCESSING\",\n  \"payload\": {\n    \"operation\": \"normalize-emails\"\n  }\n}"
             },
             "url": "{{baseUrl}}/api/jobs",
-            "description": "Accepted and queued. The data processor currently acknowledges the job."
+            "description": "Trims and lowercases the email column in samples/employees.csv. The result is counts only."
           }
         },
         {
@@ -925,11 +927,13 @@
                 "type": "text/javascript",
                 "exec": [
                   "const job = pm.response.json().data;",
-                  "pm.test('data processor ran', function () {",
+                  "pm.test('emails were normalized', function () {",
                   "  pm.response.to.have.status(200);",
                   "  pm.expect(job.type).to.eql('DATA_PROCESSING');",
                   "  pm.expect(job.status).to.eql('completed');",
-                  "  pm.expect(job.result.message).to.eql('DATA_PROCESSING processor ran');",
+                  "  pm.expect(job.result.inputRows).to.be.a('number');",
+                  "  pm.expect(job.result.outputRows + job.result.invalidRows).to.eql(job.result.inputRows);",
+                  "  pm.expect(job.result.inputRows).to.be.above(0);",
                   "});"
                 ]
               }
@@ -939,7 +943,134 @@
             "method": "GET",
             "header": [],
             "url": "{{baseUrl}}/api/jobs/{{dataJobId}}",
-            "description": "Waits 1 second. The worker must be running."
+            "description": "Waits 1 second. outputRows plus invalidRows equals inputRows."
+          }
+        },
+        {
+          "name": "Submit messy email normalization",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('202 for messy emails', function () {",
+                  "  pm.response.to.have.status(202);",
+                  "});",
+                  "pm.collectionVariables.set('dataMessyJobId', body.data.jobId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"DATA_PROCESSING\",\n  \"payload\": {\n    \"operation\": \"normalize-emails\",\n    \"fileName\": \"messy-emails.csv\"\n  }\n}"
+            },
+            "url": "{{baseUrl}}/api/jobs",
+            "description": "Five rows. Three normalize to emails. Two do not."
+          }
+        },
+        {
+          "name": "Get messy email normalization",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "await new Promise((resolve) => setTimeout(resolve, 1000));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const job = pm.response.json().data;",
+                  "pm.test('messy email counts', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(job.status).to.eql('completed');",
+                  "  pm.expect(job.result.inputRows).to.eql(5);",
+                  "  pm.expect(job.result.outputRows).to.eql(3);",
+                  "  pm.expect(job.result.invalidRows).to.eql(2);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/jobs/{{dataMessyJobId}}",
+            "description": "Waits 1 second."
+          }
+        },
+        {
+          "name": "Submit unknown data operation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('202 for an unknown operation', function () {",
+                  "  pm.response.to.have.status(202);",
+                  "});",
+                  "pm.collectionVariables.set('dataUnknownJobId', body.data.jobId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"DATA_PROCESSING\",\n  \"payload\": {\n    \"operation\": \"drop-table\"\n  },\n  \"options\": {\n    \"attempts\": 1\n  }\n}"
+            },
+            "url": "{{baseUrl}}/api/jobs",
+            "description": "The job is accepted, then the worker rejects the operation name."
+          }
+        },
+        {
+          "name": "Get unknown data operation",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "await new Promise((resolve) => setTimeout(resolve, 1000));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const job = pm.response.json().data;",
+                  "pm.test('unknown operation failed', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(job.status).to.eql('failed');",
+                  "  pm.expect(job.attemptsMade).to.eql(1);",
+                  "  pm.expect(job.error).to.include('Unsupported operation: drop-table');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/jobs/{{dataUnknownJobId}}",
+            "description": "Waits 1 second. attempts is 1, so the job fails without backoff."
           }
         }
       ]
