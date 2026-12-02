@@ -19,7 +19,7 @@ const worker = new Worker<QueueJobData, Prisma.InputJsonObject>(
   processJob,
   {
     connection: redis,
-    concurrency: 1,
+    concurrency: env.WORKER_CONCURRENCY,
   },
 );
 
@@ -99,7 +99,9 @@ worker.on("error", (error: Error) => {
 });
 
 worker.on("ready", () => {
-  console.log(`QueueFlow worker listening on queue ${QUEUE_NAME}`);
+  console.log(
+    `QueueFlow worker listening on queue ${QUEUE_NAME} with concurrency ${env.WORKER_CONCURRENCY}`,
+  );
 });
 
 function storedResult(value: unknown): Prisma.InputJsonObject {

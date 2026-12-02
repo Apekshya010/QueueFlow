@@ -18,19 +18,28 @@ const jobDetailSelect = {
   result: true,
   error: true,
   priority: true,
+  delayMs: true,
+  scheduledFor: true,
 } satisfies Prisma.JobSelect;
 
 export function createJob(input: {
   type: string;
   payload: Prisma.InputJsonObject;
   maxAttempts: number;
+  priority: number;
+  delayMs: number;
+  scheduledFor: Date | null;
+  status: "WAITING" | "DELAYED";
 }) {
   return prisma.job.create({
     data: {
       type: input.type,
       payload: input.payload,
       maxAttempts: input.maxAttempts,
-      status: "WAITING",
+      priority: input.priority,
+      delayMs: input.delayMs,
+      scheduledFor: input.scheduledFor,
+      status: input.status,
     },
   });
 }
@@ -166,6 +175,7 @@ export function findJobForRetry(id: string) {
       status: true,
       attemptsMade: true,
       maxAttempts: true,
+      priority: true,
     },
   });
 }
@@ -178,6 +188,8 @@ export async function claimFailedJob(id: string) {
       error: null,
       result: Prisma.DbNull,
       completedAt: null,
+      delayMs: 0,
+      scheduledFor: null,
     },
   });
 
@@ -242,7 +254,7 @@ export function findJobId(id: string) {
 
 const REPORT_FAILURE_LIMIT = 10;
 
-const reportStatuses = ["WAITING", "ACTIVE", "COMPLETED", "FAILED"] as const satisfies readonly JobStatus[];
+const reportStatuses = ["WAITING", "DELAYED", "ACTIVE", "COMPLETED", "FAILED"] as const satisfies readonly JobStatus[];
 
 export async function summarizeJobs(input: {
   excludeJobId: string;
@@ -284,6 +296,7 @@ export async function summarizeJobs(input: {
 
   const byStatus = {
     WAITING: 0,
+    DELAYED: 0,
     ACTIVE: 0,
     COMPLETED: 0,
     FAILED: 0,

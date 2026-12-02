@@ -16,7 +16,10 @@
     { "key": "reportInvalidJobId", "value": "" },
     { "key": "dataJobId", "value": "" },
     { "key": "dataMessyJobId", "value": "" },
-    { "key": "dataUnknownJobId", "value": "" }
+    { "key": "dataUnknownJobId", "value": "" },
+    { "key": "delayedJobId", "value": "" },
+    { "key": "priorityJobId", "value": "" },
+    { "key": "pausedJobId", "value": "" }
   ],
   "item": [
     {
@@ -802,7 +805,7 @@
                   "pm.test('empty window is zeroes', function () {",
                   "  pm.response.to.have.status(200);",
                   "  pm.expect(job.status).to.eql('completed');",
-                  "  pm.expect(job.result.byStatus).to.eql({ waiting: 0, active: 0, completed: 0, failed: 0 });",
+                  "  pm.expect(job.result.byStatus).to.eql({ waiting: 0, delayed: 0, active: 0, completed: 0, failed: 0 });",
                   "  pm.expect(job.result.byType).to.eql({});",
                   "  pm.expect(job.result.recentFailures).to.eql([]);",
                   "});"
@@ -1071,6 +1074,440 @@
             "header": [],
             "url": "{{baseUrl}}/api/jobs/{{dataUnknownJobId}}",
             "description": "Waits 1 second. attempts is 1, so the job fails without backoff."
+          }
+        },
+        {
+          "name": "Submit a delayed email",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('202 and delayed', function () {",
+                  "  pm.response.to.have.status(202);",
+                  "  pm.expect(body.data.status).to.eql('delayed');",
+                  "  pm.expect(body.data.jobId).to.be.a('string');",
+                  "});",
+                  "pm.collectionVariables.set('delayedJobId', body.data.jobId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"SEND_EMAIL\",\n  \"payload\": {\n    \"to\": \"test@example.com\",\n    \"subject\": \"Later\",\n    \"body\": \"This email waits.\"\n  },\n  \"options\": {\n    \"delay\": 10000\n  }\n}"
+            },
+            "url": "{{baseUrl}}/api/jobs",
+            "description": "The row stays delayed for about 10 seconds, then the worker runs it."
+          }
+        },
+        {
+          "name": "Get delayed email before it runs",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const job = pm.response.json().data;",
+                  "pm.test('still delayed', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(job.status).to.eql('delayed');",
+                  "  pm.expect(job.delayMs).to.eql(10000);",
+                  "  pm.expect(job.priority).to.eql(0);",
+                  "  pm.expect(job.scheduledFor).to.be.a('string');",
+                  "  pm.expect(job.startedAt).to.eql(null);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/jobs/{{delayedJobId}}",
+            "description": "Send this before the 10 second delay elapses."
+          }
+        },
+        {
+          "name": "Get delayed email after it runs",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "await new Promise((resolve) => setTimeout(resolve, 12000));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const job = pm.response.json().data;",
+                  "pm.test('delayed email completed', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(job.status).to.eql('completed');",
+                  "  pm.expect(job.result.message).to.eql('Email sent successfully');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/jobs/{{delayedJobId}}",
+            "description": "Waits 12 seconds so the delay can elapse and the worker can finish."
+          }
+        },
+        {
+          "name": "Submit a prioritized email",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('202 for priority 1', function () {",
+                  "  pm.response.to.have.status(202);",
+                  "  pm.expect(body.data.status).to.eql('waiting');",
+                  "});",
+                  "pm.collectionVariables.set('priorityJobId', body.data.jobId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"SEND_EMAIL\",\n  \"payload\": {\n    \"to\": \"test@example.com\",\n    \"subject\": \"First\",\n    \"body\": \"Lower priority number runs first.\"\n  },\n  \"options\": {\n    \"priority\": 1\n  }\n}"
+            },
+            "url": "{{baseUrl}}/api/jobs",
+            "description": "Priority 1 is the most important explicit priority. Jobs that omit priority still run before it."
+          }
+        },
+        {
+          "name": "Get prioritized email",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "await new Promise((resolve) => setTimeout(resolve, 1000));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const job = pm.response.json().data;",
+                  "pm.test('priority stored and completed', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(job.status).to.eql('completed');",
+                  "  pm.expect(job.priority).to.eql(1);",
+                  "  pm.expect(job.delayMs).to.eql(0);",
+                  "  pm.expect(job.scheduledFor).to.eql(null);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/jobs/{{priorityJobId}}",
+            "description": "Waits 1 second. The stored priority is 1."
+          }
+        },
+        {
+          "name": "Reject priority 0",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('400 for priority 0', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(body.success).to.eql(false);",
+                  "  pm.expect(body.message).to.include('priority');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"SEND_EMAIL\",\n  \"payload\": {\n    \"to\": \"test@example.com\",\n    \"subject\": \"Nope\",\n    \"body\": \"Zero is not an explicit priority.\"\n  },\n  \"options\": {\n    \"priority\": 0\n  }\n}"
+            },
+            "url": "{{baseUrl}}/api/jobs",
+            "description": "0 means no explicit priority inside BullMQ, so the API rejects it. Omit priority instead."
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Queue controls",
+      "item": [
+        {
+          "name": "List queues",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const data = pm.response.json().data;",
+                  "pm.test('one default queue', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(data).to.eql([{ id: 'default', name: 'queueflow-default', paused: false }]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/queues",
+            "description": "The only queue. Run this while the queue is not paused."
+          }
+        },
+        {
+          "name": "Get default queue",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const queue = pm.response.json().data;",
+                  "pm.test('default queue', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(queue.id).to.eql('default');",
+                  "  pm.expect(queue.name).to.eql('queueflow-default');",
+                  "  pm.expect(queue.paused).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/queues/default"
+          }
+        },
+        {
+          "name": "Get queue stats",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const stats = pm.response.json().data;",
+                  "pm.test('bull counts', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  ['waiting', 'active', 'completed', 'failed', 'delayed'].forEach(function (key) {",
+                  "    pm.expect(stats[key]).to.be.a('number');",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/queues/default/stats",
+            "description": "Counts come from BullMQ, not from a count of the jobs table."
+          }
+        },
+        {
+          "name": "Pause queue",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('queue paused', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(body.message).to.eql('Queue paused');",
+                  "  pm.expect(body.data.paused).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/queues/default/pause",
+            "description": "Workers stop taking new jobs. The API still accepts submits."
+          }
+        },
+        {
+          "name": "Submit while paused",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('accepted while paused', function () {",
+                  "  pm.response.to.have.status(202);",
+                  "  pm.expect(body.data.status).to.eql('waiting');",
+                  "});",
+                  "pm.collectionVariables.set('pausedJobId', body.data.jobId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"SEND_EMAIL\",\n  \"payload\": {\n    \"to\": \"test@example.com\",\n    \"subject\": \"Held\",\n    \"body\": \"Stays waiting until the queue resumes.\"\n  }\n}"
+            },
+            "url": "{{baseUrl}}/api/jobs"
+          }
+        },
+        {
+          "name": "Held job stays waiting",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "await new Promise((resolve) => setTimeout(resolve, 1000));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const job = pm.response.json().data;",
+                  "pm.test('still waiting', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(job.status).to.eql('waiting');",
+                  "  pm.expect(job.startedAt).to.eql(null);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/jobs/{{pausedJobId}}",
+            "description": "Waits 1 second. The worker must be running, and the queue must still be paused."
+          }
+        },
+        {
+          "name": "Resume queue",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('queue resumed', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(body.message).to.eql('Queue resumed');",
+                  "  pm.expect(body.data.paused).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/queues/default/resume"
+          }
+        },
+        {
+          "name": "Held job completes",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "await new Promise((resolve) => setTimeout(resolve, 1000));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const job = pm.response.json().data;",
+                  "pm.test('ran after resume', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(job.status).to.eql('completed');",
+                  "  pm.expect(job.result.message).to.eql('Email sent successfully');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/jobs/{{pausedJobId}}"
+          }
+        },
+        {
+          "name": "Unknown queue",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('404 for an unknown queue', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "  pm.expect(body.success).to.eql(false);",
+                  "  pm.expect(body.message).to.eql('Queue not found');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/queues/other"
           }
         }
       ]

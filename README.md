@@ -58,9 +58,25 @@ The API listens on port 3000. PostgreSQL is on port 5432 and Redis is on port 63
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/jobs -ContentType "application/json" -Body '{"type":"SEND_EMAIL","payload":{"to":"test@example.com","subject":"Welcome","body":"Welcome to QueueFlow!"}}'
 ```
 
-`options.attempts` is optional (default 3, maximum 5). A failed attempt is retried by BullMQ with exponential backoff: 1 second, then 2 seconds, then 4 seconds. The job row returns to `waiting` while retries remain, and the latest error stays on the row. When the last attempt fails, the row becomes `failed`. The API does not enqueue the retry itself. Other option fields, including `priority`, are ignored until a later phase.
+`options.attempts` is optional (default 3, maximum 5). A failed attempt is retried by BullMQ with exponential backoff: 1 second, then 2 seconds, then 4 seconds. The job row returns to `waiting` while retries remain, and the latest error stays on the row. When the last attempt fails, the row becomes `failed`. The API does not enqueue the retry itself.
+
+`options.priority` is an integer from 1 to 2097151. A lower number runs first. Leave it out for no explicit priority: those jobs run before any job that sets a priority. `0` is rejected. A retry keeps the original priority and runs immediately.
+
+`options.delay` is a wait in milliseconds, from 0 to 86400000 (24 hours). A delay above 0 stores the job as `delayed` and sets `scheduledFor` to the time it becomes eligible. The row stays `delayed` until the worker starts it, then becomes `active`. A retry clears the delay.
 
 `payload.failOnce: true` is a dev hook for `SEND_EMAIL`. The first attempt in the current worker process throws `Simulated first-attempt failure`. The next attempt sends the email, so `to`, `subject`, and `body` still have to be present. Restarting the worker clears that memory.
+
+`payload.holdMs` is a dev hook for `SEND_EMAIL`. It waits that many milliseconds after the payload is valid and before the send is logged. The value must be an integer from 0 to 5000. It exists so several jobs can be active at the same time.
+
+## Queues
+
+There is one queue, `default`, which is BullMQ's `queueflow-default`. These routes do not create queues.
+
+`GET /api/queues` lists it. `GET /api/queues/default` returns `{ id, name, paused }`. `GET /api/queues/default/stats` returns `waiting`, `active`, `completed`, `failed`, and `delayed` counts from BullMQ. Those counts are Redis state, so they are not a `COUNT(*)` of the jobs table. An unknown id is 404.
+
+`POST /api/queues/default/pause` stops workers from taking new jobs. A job that is already active finishes. `POST /api/jobs` still accepts work, and that row stays `waiting` until `POST /api/queues/default/resume`.
+
+The worker reads `WORKER_CONCURRENCY` at startup (default 5, maximum 50). That is how many jobs one worker process may run at once. Restart the worker after changing it.
 
 ## Response contract
 
@@ -89,9 +105,9 @@ You can also send the requests yourself from top to bottom. Wait about 1 second 
 
 `GET /api/jobs` returns `{ items, page, pageSize, total }`. Items are newest first and omit `payload` and `result`. Each item has `id`, `type`, `status`, `attemptsMade`, `maxAttempts`, `createdAt`, `startedAt`, and `completedAt`.
 
-Optional query params: `status` (`waiting`, `active`, `completed`, `failed`), `type`, `page` (default 1), and `pageSize` (default 20, maximum 100). An invalid query is HTTP 400.
+Optional query params: `status` (`waiting`, `delayed`, `active`, `completed`, `failed`), `type`, `page` (default 1), and `pageSize` (default 20, maximum 100). An invalid query is HTTP 400.
 
-`GET /api/jobs/:id` returns the same fields plus `payload`, `result`, `error`, and `priority`. `result` is the processor's JSON object, stored unchanged. `error` is empty when the job succeeded. When it failed, `error` is the message, and in development it also includes the stack, truncated to 4000 characters. The same text is stored on that attempt. An unknown or malformed id is HTTP 404.
+`GET /api/jobs/:id` returns the same fields plus `payload`, `result`, `error`, `priority`, `delayMs`, and `scheduledFor`. `result` is the processor's JSON object, stored unchanged. `error` is empty when the job succeeded. When it failed, `error` is the message, and in development it also includes the stack, truncated to 4000 characters. The same text is stored on that attempt. An unknown or malformed id is HTTP 404.
 
 `GET /api/jobs/:id/attempts` returns that job's execution attempts in order. Each attempt has `id`, `attemptNumber`, `status`, `error`, `startedAt`, and `completedAt`. A job that has not started returns an empty list. An unknown id is HTTP 404.
 

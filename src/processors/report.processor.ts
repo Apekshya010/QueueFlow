@@ -14,6 +14,7 @@ export async function generateReportProcessor(
 
   const counted =
     report.byStatus.WAITING +
+    report.byStatus.DELAYED +
     report.byStatus.ACTIVE +
     report.byStatus.COMPLETED +
     report.byStatus.FAILED;
@@ -23,6 +24,7 @@ export async function generateReportProcessor(
   return {
     byStatus: {
       waiting: report.byStatus.WAITING,
+      delayed: report.byStatus.DELAYED,
       active: report.byStatus.ACTIVE,
       completed: report.byStatus.COMPLETED,
       failed: report.byStatus.FAILED,

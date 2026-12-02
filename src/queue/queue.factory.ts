@@ -28,6 +28,8 @@ export async function addJob(
   options: {
     jobId: string;
     attempts: number;
+    priority?: number;
+    delay?: number;
   },
 ): Promise<Job<QueueJobData>> {
   await assertRedisReady();
@@ -36,6 +38,8 @@ export async function addJob(
     getQueue().add(type, data, {
       jobId: options.jobId,
       attempts: options.attempts,
+      ...(options.priority ? { priority: options.priority } : {}),
+      ...(options.delay ? { delay: options.delay } : {}),
     }),
     ENQUEUE_TIMEOUT_MS,
     "Timed out while enqueueing job",
