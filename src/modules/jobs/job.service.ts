@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { JobStatus } from "../../generated/prisma/client.js";
-import { JOB_TYPES } from "../../queue/queue.constants.js";
+import { JOB_TYPES, MAX_DELAY_MS, MAX_PRIORITY } from "../../queue/queue.constants.js";
 import { addJob } from "../../queue/queue.factory.js";
 import {
   claimFailedJob,
@@ -30,13 +30,15 @@ const submitJobSchema = z.object({
   options: z
     .object({
       attempts: z.number().int().min(1).max(5).default(3),
+      priority: z.number().int().min(1).max(MAX_PRIORITY).optional(),
+      delay: z.number().int().min(0).max(MAX_DELAY_MS).optional(),
     })
     .default({ attempts: 3 }),
 });
 
 export type SubmitJobInput = z.infer<typeof submitJobSchema>;
 
-const publicStatusSchema = z.enum(["waiting", "active", "completed", "failed"]);
+const publicStatusSchema = z.enum(["waiting", "delayed", "active", "completed", "failed"]);
 
 const listJobsQuerySchema = z.object({
   status: z.string().trim().toLowerCase().pipe(publicStatusSchema).optional(),
@@ -49,6 +51,7 @@ const jobIdSchema = z.uuid();
 
 const publicToDbStatus = {
   waiting: "WAITING",
+  delayed: "DELAYED",
   active: "ACTIVE",
   completed: "COMPLETED",
   failed: "FAILED",
@@ -74,10 +77,16 @@ export function parseJobId(id: unknown): string {
 }
 
 export async function submitJob(input: SubmitJobInput) {
+  const delayMs = input.options.delay ?? 0;
+  const priority = input.options.priority ?? 0;
   const job = await createJob({
     type: input.type,
     payload: input.payload,
     maxAttempts: input.options.attempts,
+    priority,
+    delayMs,
+    scheduledFor: delayMs > 0 ? new Date(Date.now() + delayMs) : null,
+    status: delayMs > 0 ? "DELAYED" : "WAITING",
   });
 
   try {
@@ -92,6 +101,8 @@ export async function submitJob(input: SubmitJobInput) {
       {
         jobId: job.id,
         attempts: job.maxAttempts,
+        ...(priority > 0 ? { priority } : {}),
+        ...(delayMs > 0 ? { delay: delayMs } : {}),
       },
     );
   } catch (error) {
@@ -135,6 +146,7 @@ export async function retryFailedJob(id: string): Promise<RetryJobResult> {
       {
         jobId: bullJobId,
         attempts: job.maxAttempts,
+        ...(job.priority > 0 ? { priority: job.priority } : {}),
       },
     );
   } catch (error) {
@@ -228,6 +240,8 @@ function toJobDetail(job: {
   result: unknown;
   error: string | null;
   priority: number;
+  delayMs: number;
+  scheduledFor: Date | null;
 }) {
   return {
     ...toListItem(job),
@@ -235,6 +249,8 @@ function toJobDetail(job: {
     result: job.result,
     error: job.error,
     priority: job.priority,
+    delayMs: job.delayMs,
+    scheduledFor: job.scheduledFor,
   };
 }
 

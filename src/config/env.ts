@@ -11,6 +11,7 @@ const envSchema = z.object({
   REDIS_URL: z.url(),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(5),
 });
 
 const parsed = envSchema.safeParse(process.env);

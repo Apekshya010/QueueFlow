@@ -1,0 +1,6 @@
+name,email,department
+Ann, ANN@Example.com,Engineering
+Bob,  bob@example.com ,Support
+Cara,not-an-email,Finance
+Dan,,People
+Eve,eve@example.com,Operations

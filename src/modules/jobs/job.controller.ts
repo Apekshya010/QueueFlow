@@ -36,7 +36,7 @@ export function postJob(req: Request, res: Response, next: NextFunction): void {
         message: "Job submitted successfully",
         data: {
           jobId: job.id,
-          status: "waiting",
+          status: job.status.toLowerCase(),
         },
       });
     })

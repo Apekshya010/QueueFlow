@@ -12,12 +12,35 @@ export async function sendEmailProcessor(
   }
 
   const email = readEmail(payload);
+  const holdMs = readHoldMs(payload);
+
+  if (holdMs > 0) {
+    await new Promise((resolve) => setTimeout(resolve, holdMs));
+  }
 
   console.log(
     `Sending email for job ${jobId} to ${email.to} with subject "${email.subject}"`,
   );
 
   return { message: "Email sent successfully" };
+}
+
+function readHoldMs(payload: unknown): number {
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+    return 0;
+  }
+
+  const value = (payload as Record<string, unknown>).holdMs;
+
+  if (value === undefined) {
+    return 0;
+  }
+
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 5000) {
+    throw new Error("holdMs must be an integer from 0 to 5000");
+  }
+
+  return value;
 }
 
 function readFailOnce(payload: unknown): boolean {

@@ -14,6 +14,7 @@ enum Role {
 
 enum JobStatus {
   WAITING
+  DELAYED
   ACTIVE
   COMPLETED
   FAILED
@@ -38,6 +39,8 @@ model Job {
   payload      Json
   status       JobStatus    @default(WAITING)
   priority     Int          @default(0)
+  delayMs      Int          @default(0) @map("delay_ms")
+  scheduledFor DateTime?    @map("scheduled_for")
   attemptsMade Int          @default(0) @map("attempts_made")
   maxAttempts  Int          @default(3) @map("max_attempts")
   result       Json?
