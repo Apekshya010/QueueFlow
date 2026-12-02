@@ -12,6 +12,8 @@
     { "key": "csvJobId", "value": "" },
     { "key": "csvOutsideJobId", "value": "" },
     { "key": "reportJobId", "value": "" },
+    { "key": "reportEmptyJobId", "value": "" },
+    { "key": "reportInvalidJobId", "value": "" },
     { "key": "dataJobId", "value": "" }
   ],
   "item": [
@@ -705,7 +707,7 @@
               "raw": "{\n  \"type\": \"GENERATE_REPORT\",\n  \"payload\": {}\n}"
             },
             "url": "{{baseUrl}}/api/jobs",
-            "description": "Accepted and queued. The report processor currently acknowledges the job."
+            "description": "Counts jobs by status and type, and lists up to ten recent failures. This report job is excluded from its own counts."
           }
         },
         {
@@ -726,11 +728,17 @@
                 "type": "text/javascript",
                 "exec": [
                   "const job = pm.response.json().data;",
-                  "pm.test('report processor ran', function () {",
+                  "pm.test('report counts', function () {",
                   "  pm.response.to.have.status(200);",
                   "  pm.expect(job.type).to.eql('GENERATE_REPORT');",
                   "  pm.expect(job.status).to.eql('completed');",
-                  "  pm.expect(job.result.message).to.eql('GENERATE_REPORT processor ran');",
+                  "  pm.expect(job.result.byStatus.waiting).to.be.a('number');",
+                  "  pm.expect(job.result.byStatus.active).to.be.a('number');",
+                  "  pm.expect(job.result.byStatus.completed).to.be.a('number');",
+                  "  pm.expect(job.result.byStatus.failed).to.be.a('number');",
+                  "  pm.expect(job.result.byType).to.be.an('object');",
+                  "  pm.expect(job.result.recentFailures).to.be.an('array');",
+                  "  pm.expect(job.result.recentFailures.length).to.be.at.most(10);",
                   "});"
                 ]
               }
@@ -740,7 +748,134 @@
             "method": "GET",
             "header": [],
             "url": "{{baseUrl}}/api/jobs/{{reportJobId}}",
-            "description": "Waits 1 second. The worker must be running."
+            "description": "Waits 1 second. Counts are numbers. recentFailures has at most ten rows."
+          }
+        },
+        {
+          "name": "Submit empty report window",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('202 for an empty window', function () {",
+                  "  pm.response.to.have.status(202);",
+                  "});",
+                  "pm.collectionVariables.set('reportEmptyJobId', body.data.jobId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"GENERATE_REPORT\",\n  \"payload\": {\n    \"from\": \"2099-01-01T00:00:00.000Z\"\n  }\n}"
+            },
+            "url": "{{baseUrl}}/api/jobs",
+            "description": "A future from timestamp matches no existing rows."
+          }
+        },
+        {
+          "name": "Get empty report window",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "await new Promise((resolve) => setTimeout(resolve, 1000));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const job = pm.response.json().data;",
+                  "pm.test('empty window is zeroes', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(job.status).to.eql('completed');",
+                  "  pm.expect(job.result.byStatus).to.eql({ waiting: 0, active: 0, completed: 0, failed: 0 });",
+                  "  pm.expect(job.result.byType).to.eql({});",
+                  "  pm.expect(job.result.recentFailures).to.eql([]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/jobs/{{reportEmptyJobId}}",
+            "description": "Waits 1 second. Every status count is zero."
+          }
+        },
+        {
+          "name": "Submit invalid report date",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('202 for an invalid date', function () {",
+                  "  pm.response.to.have.status(202);",
+                  "});",
+                  "pm.collectionVariables.set('reportInvalidJobId', body.data.jobId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"GENERATE_REPORT\",\n  \"payload\": {\n    \"from\": \"yesterday\",\n    \"to\": \"2026-01-01T00:00:00.000Z\"\n  },\n  \"options\": {\n    \"attempts\": 1\n  }\n}"
+            },
+            "url": "{{baseUrl}}/api/jobs",
+            "description": "The job is accepted, then the worker fails it because from is not a date."
+          }
+        },
+        {
+          "name": "Get invalid report date",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "await new Promise((resolve) => setTimeout(resolve, 1000));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const job = pm.response.json().data;",
+                  "pm.test('invalid date failed', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(job.status).to.eql('failed');",
+                  "  pm.expect(job.attemptsMade).to.eql(1);",
+                  "  pm.expect(job.error).to.include('Invalid date: from');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/jobs/{{reportInvalidJobId}}",
+            "description": "Waits 1 second. attempts is 1, so the job fails without backoff."
           }
         },
         {

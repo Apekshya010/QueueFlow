@@ -48,7 +48,11 @@ The API listens on port 3000. PostgreSQL is on port 5432 and Redis is on port 63
 
 `POST /api/jobs` accepts `SEND_EMAIL`, `CSV_PROCESSING`, `GENERATE_REPORT`, and `DATA_PROCESSING`. Any other `type` is HTTP 400 and is not stored. The response is HTTP 202 as soon as the job is stored and queued. The worker, running separately, then marks that row active and, when the task finishes, completed. The queue job id is saved on the row as `bull_job_id`. If Redis cannot accept the job, that row is marked `FAILED` and the API returns HTTP 503.
 
-`SEND_EMAIL` simulates sending an email. `CSV_PROCESSING` reads a file from the `samples` directory. `payload.fileName` defaults to `employees.csv`. The name must resolve inside `samples`; a value such as `../package.json` fails the job. `payload.fileUrl` is ignored and is not fetched. The result is `{ rowCount, columns, preview }`, and `preview` has at most five rows. An empty file, a blank or duplicate header column, or a row with the wrong number of columns fails the job. `GENERATE_REPORT` and `DATA_PROCESSING` are registered and complete with a message that they ran. Their real work comes in the following steps.
+`SEND_EMAIL` simulates sending an email. `CSV_PROCESSING` reads a file from the `samples` directory. `payload.fileName` defaults to `employees.csv`. The name must resolve inside `samples`; a value such as `../package.json` fails the job. `payload.fileUrl` is ignored and is not fetched. The result is `{ rowCount, columns, preview }`, and `preview` has at most five rows. An empty file, a blank or duplicate header column, or a row with the wrong number of columns fails the job.
+
+`GENERATE_REPORT` counts jobs by status and by type, and lists up to ten failures (`id`, `type`, `error`, `completedAt`), newest finished first. Optional `payload.from` and `payload.to` are inclusive ISO timestamps on `createdAt`. The report job is left out of its own counts. A range with no rows returns zero status counts, an empty `byType` object, and an empty failure list. A bad date, or a `from` later than `to`, fails the job.
+
+`DATA_PROCESSING` is registered and completes with a message that it ran. Its real work comes in the next step.
 
 ```powershell
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/jobs -ContentType "application/json" -Body '{"type":"SEND_EMAIL","payload":{"to":"test@example.com","subject":"Welcome","body":"Welcome to QueueFlow!"}}'

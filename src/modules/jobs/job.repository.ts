@@ -239,3 +239,67 @@ export function findJobId(id: string) {
     select: { id: true },
   });
 }
+
+const REPORT_FAILURE_LIMIT = 10;
+
+const reportStatuses = ["WAITING", "ACTIVE", "COMPLETED", "FAILED"] as const satisfies readonly JobStatus[];
+
+export async function summarizeJobs(input: {
+  excludeJobId: string;
+  from?: Date;
+  to?: Date;
+}) {
+  const createdAt: Prisma.DateTimeFilter = {
+    ...(input.from ? { gte: input.from } : {}),
+    ...(input.to ? { lte: input.to } : {}),
+  };
+  const where: Prisma.JobWhereInput = {
+    id: { not: input.excludeJobId },
+    ...(input.from || input.to ? { createdAt } : {}),
+  };
+
+  const [statusGroups, typeGroups, recentFailures] = await prisma.$transaction([
+    prisma.job.groupBy({
+      by: ["status"],
+      where,
+      _count: { _all: true },
+    }),
+    prisma.job.groupBy({
+      by: ["type"],
+      where,
+      _count: { _all: true },
+    }),
+    prisma.job.findMany({
+      where: { ...where, status: "FAILED" },
+      orderBy: [{ completedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+      take: REPORT_FAILURE_LIMIT,
+      select: {
+        id: true,
+        type: true,
+        error: true,
+        completedAt: true,
+      },
+    }),
+  ]);
+
+  const byStatus = {
+    WAITING: 0,
+    ACTIVE: 0,
+    COMPLETED: 0,
+    FAILED: 0,
+  };
+
+  for (const status of reportStatuses) {
+    byStatus[status] = statusGroups.find((group) => group.status === status)?._count._all ?? 0;
+  }
+
+  const byType = typeGroups
+    .slice()
+    .sort((left, right) => left.type.localeCompare(right.type))
+    .map((group) => ({
+      type: group.type,
+      count: group._count._all,
+    }));
+
+  return { byStatus, byType, recentFailures };
+}
