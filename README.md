@@ -56,6 +56,8 @@ The API listens on port 3000. PostgreSQL is on port 5432 and Redis is on port 63
 
 `POST /api/auth/logout` returns HTTP 200. The API does not store the token, so the client drops it.
 
+`GET /api/users` and `PATCH /api/users/:id` are admin only. The list returns `id`, `name`, `email`, `role`, and `createdAt`, newest first. It never includes `passwordHash`. The patch body is `{ "role": "admin" }` or `{ "role": "developer" }`. Any other field, including `passwordHash`, is HTTP 400. An unknown user is HTTP 404. Demoting the only remaining admin is HTTP 409. A developer calling either route is HTTP 403. Their own profile stays on `GET /api/auth/me`. The next login issues a token with the new role.
+
 `/api/jobs` and `/api/queues` require the bearer token. A missing or invalid token is HTTP 401. The user is loaded from PostgreSQL, so the role is the current one. A developer lists, reads, and retries only jobs they submitted. Another user's job id is HTTP 404. An admin sees and retries every job, including older rows with no owner. New jobs store that caller's user id. `POST /api/queues/:id/pause` and `POST /api/queues/:id/resume` are admin only. A developer receives HTTP 403. Queue list, detail, and stats are open to any signed-in user.
 
 Seed one admin from `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` (at least 8 characters). The local defaults are `admin@queueflow.local` and `change-me-admin`. Running it again updates that user's password and sets the role to admin.
