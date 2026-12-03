@@ -44,6 +44,31 @@ Phase 1 is done when the response is HTTP 200 and both dependencies are up:
 
 The API listens on port 3000. PostgreSQL is on port 5432 and Redis is on port 6379, both from Docker Compose.
 
+## Authentication
+
+`JWT_SECRET` must be at least 16 characters. Register and login return a bearer token that expires in 8 hours. The token payload is `sub` (user id) and `role` (`ADMIN` or `DEVELOPER`). Send it as `Authorization: Bearer <token>`.
+
+`POST /api/auth/register` creates a developer. Body: `name`, `email`, `password` (8 to 72 characters). Email is stored lowercase. A duplicate email is HTTP 409. The response is HTTP 201 with `{ token, user }`. `user` has `id`, `name`, `email`, `role` (`developer` or `admin`), and `createdAt`.
+
+`POST /api/auth/login` checks the email and password. The response is HTTP 200 with the same `{ token, user }` shape. An unknown email or a wrong password is HTTP 401 with `Invalid email or password`.
+
+`GET /api/auth/me` returns the user for that token. A missing or invalid token is HTTP 401. The user is loaded from PostgreSQL, so the role matches the database.
+
+`POST /api/auth/logout` returns HTTP 200. The API does not store the token, so the client drops it. Job and queue routes do not require a token yet.
+
+Seed one admin from `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` (at least 8 characters). The local defaults are `admin@queueflow.local` and `change-me-admin`. Running it again updates that user's password and sets the role to admin.
+
+```powershell
+npm run seed
+```
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/auth/register -ContentType "application/json" -Body '{"name":"Ada Developer","email":"ada@example.com","password":"password123"}'
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/auth/login -ContentType "application/json" -Body '{"email":"admin@queueflow.local","password":"change-me-admin"}'
+curl.exe http://127.0.0.1:3000/api/auth/me -H "Authorization: Bearer <token>"
+curl.exe -X POST http://127.0.0.1:3000/api/auth/logout
+```
+
 ## Submit a job
 
 `POST /api/jobs` accepts `SEND_EMAIL`, `CSV_PROCESSING`, `GENERATE_REPORT`, and `DATA_PROCESSING`. Any other `type` is HTTP 400 and is not stored. The response is HTTP 202 as soon as the job is stored and queued. The worker, running separately, then marks that row active and, when the task finishes, completed. The queue job id is saved on the row as `bull_job_id`. If Redis cannot accept the job, that row is marked `FAILED` and the API returns HTTP 503.
