@@ -30,6 +30,7 @@ export function createJob(input: {
   delayMs: number;
   scheduledFor: Date | null;
   status: "WAITING" | "DELAYED";
+  userId: string;
 }) {
   return prisma.job.create({
     data: {
@@ -40,6 +41,7 @@ export function createJob(input: {
       delayMs: input.delayMs,
       scheduledFor: input.scheduledFor,
       status: input.status,
+      userId: input.userId,
     },
   });
 }
@@ -165,9 +167,12 @@ export function setBullJobId(id: string, bullJobId: string) {
   });
 }
 
-export function findJobForRetry(id: string) {
-  return prisma.job.findUnique({
-    where: { id },
+export function findJobForRetry(id: string, userId?: string) {
+  return prisma.job.findFirst({
+    where: {
+      id,
+      ...(userId ? { userId } : {}),
+    },
     select: {
       id: true,
       type: true,
@@ -180,9 +185,13 @@ export function findJobForRetry(id: string) {
   });
 }
 
-export async function claimFailedJob(id: string) {
+export async function claimFailedJob(id: string, userId?: string) {
   const claimed = await prisma.job.updateMany({
-    where: { id, status: "FAILED" },
+    where: {
+      id,
+      status: "FAILED",
+      ...(userId ? { userId } : {}),
+    },
     data: {
       status: "WAITING",
       error: null,
@@ -199,12 +208,14 @@ export async function claimFailedJob(id: string) {
 export async function findJobs(input: {
   status?: JobStatus;
   type?: string;
+  userId?: string;
   skip: number;
   take: number;
 }) {
   const where: Prisma.JobWhereInput = {
     ...(input.status ? { status: input.status } : {}),
     ...(input.type ? { type: input.type } : {}),
+    ...(input.userId ? { userId: input.userId } : {}),
   };
 
   const [items, total] = await prisma.$transaction([
@@ -221,9 +232,12 @@ export async function findJobs(input: {
   return { items, total };
 }
 
-export function findJobById(id: string) {
-  return prisma.job.findUnique({
-    where: { id },
+export function findJobById(id: string, userId?: string) {
+  return prisma.job.findFirst({
+    where: {
+      id,
+      ...(userId ? { userId } : {}),
+    },
     select: jobDetailSelect,
   });
 }
@@ -245,10 +259,25 @@ export function findJobAttempts(jobId: string) {
   });
 }
 
-export function findJobId(id: string) {
+export function findJobId(id: string, userId?: string) {
+  return prisma.job.findFirst({
+    where: {
+      id,
+      ...(userId ? { userId } : {}),
+    },
+    select: { id: true },
+  });
+}
+
+export function findJobOwner(id: string) {
   return prisma.job.findUnique({
     where: { id },
-    select: { id: true },
+    select: {
+      userId: true,
+      user: {
+        select: { role: true },
+      },
+    },
   });
 }
 
@@ -260,6 +289,7 @@ export async function summarizeJobs(input: {
   excludeJobId: string;
   from?: Date;
   to?: Date;
+  userId?: string;
 }) {
   const createdAt: Prisma.DateTimeFilter = {
     ...(input.from ? { gte: input.from } : {}),
@@ -268,6 +298,7 @@ export async function summarizeJobs(input: {
   const where: Prisma.JobWhereInput = {
     id: { not: input.excludeJobId },
     ...(input.from || input.to ? { createdAt } : {}),
+    ...(input.userId ? { userId: input.userId } : {}),
   };
 
   const [statusGroups, typeGroups, recentFailures] = await prisma.$transaction([

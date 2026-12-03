@@ -54,7 +54,9 @@ The API listens on port 3000. PostgreSQL is on port 5432 and Redis is on port 63
 
 `GET /api/auth/me` returns the user for that token. A missing or invalid token is HTTP 401. The user is loaded from PostgreSQL, so the role matches the database.
 
-`POST /api/auth/logout` returns HTTP 200. The API does not store the token, so the client drops it. Job and queue routes do not require a token yet.
+`POST /api/auth/logout` returns HTTP 200. The API does not store the token, so the client drops it.
+
+`/api/jobs` and `/api/queues` require the bearer token. A missing or invalid token is HTTP 401. The user is loaded from PostgreSQL, so the role is the current one. A developer lists, reads, and retries only jobs they submitted. Another user's job id is HTTP 404. An admin sees and retries every job, including older rows with no owner. New jobs store that caller's user id. `POST /api/queues/:id/pause` and `POST /api/queues/:id/resume` are admin only. A developer receives HTTP 403. Queue list, detail, and stats are open to any signed-in user.
 
 Seed one admin from `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` (at least 8 characters). The local defaults are `admin@queueflow.local` and `change-me-admin`. Running it again updates that user's password and sets the role to admin.
 
@@ -75,12 +77,12 @@ curl.exe -X POST http://127.0.0.1:3000/api/auth/logout
 
 `SEND_EMAIL` simulates sending an email. `CSV_PROCESSING` reads a file from the `samples` directory. `payload.fileName` defaults to `employees.csv`. The name must resolve inside `samples`; a value such as `../package.json` fails the job. `payload.fileUrl` is ignored and is not fetched. The result is `{ rowCount, columns, preview }`, and `preview` has at most five rows. An empty file, a blank or duplicate header column, or a row with the wrong number of columns fails the job.
 
-`GENERATE_REPORT` counts jobs by status and by type, and lists up to ten failures (`id`, `type`, `error`, `completedAt`), newest finished first. Optional `payload.from` and `payload.to` are inclusive ISO timestamps on `createdAt`. The report job is left out of its own counts. A range with no rows returns zero status counts, an empty `byType` object, and an empty failure list. A bad date, or a `from` later than `to`, fails the job.
+`GENERATE_REPORT` counts jobs by status and by type, and lists up to ten failures (`id`, `type`, `error`, `completedAt`), newest finished first. A developer’s report counts only that user’s jobs. An admin’s report counts every job. Optional `payload.from` and `payload.to` are inclusive ISO timestamps on `createdAt`. The report job is left out of its own counts. A range with no rows returns zero status counts, an empty `byType` object, and an empty failure list. A bad date, or a `from` later than `to`, fails the job.
 
 `DATA_PROCESSING` runs one fixed operation, selected with `payload.operation`. The only operation is `normalize-emails`. It reads a CSV from `samples` (`payload.fileName` defaults to `employees.csv`), trims and lowercases the email column, and returns `{ inputRows, outputRows, invalidRows }`. A row is invalid when the normalized value is not an email. The result is stored on the job. Nothing is written to the users table, and any other operation name fails the job.
 
 ```powershell
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/jobs -ContentType "application/json" -Body '{"type":"SEND_EMAIL","payload":{"to":"test@example.com","subject":"Welcome","body":"Welcome to QueueFlow!"}}'
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/jobs -ContentType "application/json" -Headers @{ Authorization = "Bearer <token>" } -Body '{"type":"SEND_EMAIL","payload":{"to":"test@example.com","subject":"Welcome","body":"Welcome to QueueFlow!"}}'
 ```
 
 `options.attempts` is optional (default 3, maximum 5). A failed attempt is retried by BullMQ with exponential backoff: 1 second, then 2 seconds, then 4 seconds. The job row returns to `waiting` while retries remain, and the latest error stays on the row. When the last attempt fails, the row becomes `failed`. The API does not enqueue the retry itself.
@@ -99,7 +101,7 @@ There is one queue, `default`, which is BullMQ's `queueflow-default`. These rout
 
 `GET /api/queues` lists it. `GET /api/queues/default` returns `{ id, name, paused }`. `GET /api/queues/default/stats` returns `waiting`, `active`, `completed`, `failed`, and `delayed` counts from BullMQ. Those counts are Redis state, so they are not a `COUNT(*)` of the jobs table. An unknown id is 404.
 
-`POST /api/queues/default/pause` stops workers from taking new jobs. A job that is already active finishes. `POST /api/jobs` still accepts work, and that row stays `waiting` until `POST /api/queues/default/resume`.
+`POST /api/queues/default/pause` stops workers from taking new jobs. A job that is already active finishes. `POST /api/jobs` still accepts work, and that row stays `waiting` until `POST /api/queues/default/resume`. Both calls require an admin token.
 
 The worker reads `WORKER_CONCURRENCY` at startup (default 5, maximum 50). That is how many jobs one worker process may run at once. Restart the worker after changing it.
 
@@ -109,13 +111,13 @@ Submit and retry return `202` with `{ success, message, data: { jobId, status: "
 
 Reads return `200` with `{ success, data }`. A job's `id` in a read is the same value as `jobId` from submit. List data is `{ items, page, pageSize, total }`. An empty list is `items: []` with `total: 0`. Detail adds `payload`, `result`, `error`, and `priority`. Attempts are an array ordered by `attemptNumber`.
 
-Errors return `{ success: false, message }`. In development the body also includes `stack`. Unknown and malformed ids are `404`. A query or body Zod rejects is `400`. Retry of a job that is not `failed` is `409`.
+Errors return `{ success: false, message }`. In development the body also includes `stack`. Unknown and malformed ids are `404`. A developer asking for another user's job is also `404`. A query or body Zod rejects is `400`. Retry of a job that is not `failed` is `409`. A missing token on a job or queue route is `401`. Pause or resume without an admin token is `403`.
 
 There is no cancel endpoint in this phase. While BullMQ is waiting out a backoff, PostgreSQL status is `waiting`.
 
 ## Phase 3 milestone in Postman
 
-Import `postman/QueueFlow.postman_collection.json`. If an older copy is already imported, import this file again and replace it. `npm run dev` and `npm run worker` both have to be running. Leave the worker running through folder 3. Restarting it clears the `failOnce` memory, and the manual retry then fails again.
+Import `postman/QueueFlow.postman_collection.json`. If an older copy is already imported, import this file again and replace it. `npm run dev` and `npm run worker` both have to be running. Run `npm run seed` once. The collection logs in as that admin and sends the bearer token on every request. Leave the worker running through folder 3. Restarting it clears the `failOnce` memory, and the manual retry then fails again.
 
 Open the collection and choose **Run**. Run all four folders in order. Requests that need the worker to finish wait before they send. The Tests tab of each request shows pass or fail.
 
@@ -132,15 +134,15 @@ You can also send the requests yourself from top to bottom. Wait about 1 second 
 
 Optional query params: `status` (`waiting`, `delayed`, `active`, `completed`, `failed`), `type`, `page` (default 1), and `pageSize` (default 20, maximum 100). An invalid query is HTTP 400.
 
-`GET /api/jobs/:id` returns the same fields plus `payload`, `result`, `error`, `priority`, `delayMs`, and `scheduledFor`. `result` is the processor's JSON object, stored unchanged. `error` is empty when the job succeeded. When it failed, `error` is the message, and in development it also includes the stack, truncated to 4000 characters. The same text is stored on that attempt. An unknown or malformed id is HTTP 404.
+`GET /api/jobs/:id` returns the same fields plus `payload`, `result`, `error`, `priority`, `delayMs`, and `scheduledFor`. `result` is the processor's JSON object, stored unchanged. `error` is empty when the job succeeded. When it failed, `error` is the message, and in development it also includes the stack, truncated to 4000 characters. The same text is stored on that attempt. An unknown or malformed id is HTTP 404. A developer receives that same 404 for a job they do not own. The list is limited to the caller’s jobs unless the caller is an admin.
 
 `GET /api/jobs/:id/attempts` returns that job's execution attempts in order. Each attempt has `id`, `attemptNumber`, `status`, `error`, `startedAt`, and `completedAt`. A job that has not started returns an empty list. An unknown id is HTTP 404.
 
 `POST /api/jobs/:id/retry` queues a failed job again. The response is HTTP 202 and the row returns to `waiting`. Earlier attempt rows stay in place, and the next run continues the attempt numbers. Waiting, active, and completed jobs return HTTP 409. An unknown id is HTTP 404. The new queue job gets a new BullMQ id and the original `maxAttempts`.
 
 ```powershell
-curl.exe "http://127.0.0.1:3000/api/jobs?status=completed&page=1&pageSize=20"
-curl.exe http://127.0.0.1:3000/api/jobs/<jobId>
-curl.exe http://127.0.0.1:3000/api/jobs/<jobId>/attempts
-curl.exe -X POST http://127.0.0.1:3000/api/jobs/<jobId>/retry
+curl.exe "http://127.0.0.1:3000/api/jobs?status=completed&page=1&pageSize=20" -H "Authorization: Bearer <token>"
+curl.exe http://127.0.0.1:3000/api/jobs/<jobId> -H "Authorization: Bearer <token>"
+curl.exe http://127.0.0.1:3000/api/jobs/<jobId>/attempts -H "Authorization: Bearer <token>"
+curl.exe -X POST http://127.0.0.1:3000/api/jobs/<jobId>/retry -H "Authorization: Bearer <token>"
 ```

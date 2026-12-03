@@ -116,7 +116,7 @@ export async function loginUser(input: LoginInput): Promise<AuthSession> {
   return sessionFor(user);
 }
 
-export async function getCurrentUser(authorization: string | undefined): Promise<PublicUser> {
+export async function readAccessUser(authorization: string | undefined): Promise<UserRecord> {
   const userId = verifyAccessToken(authorization);
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -126,6 +126,11 @@ export async function getCurrentUser(authorization: string | undefined): Promise
     throw new AuthError(401, "Invalid access token");
   }
 
+  return user;
+}
+
+export async function getCurrentUser(authorization: string | undefined): Promise<PublicUser> {
+  const user = await readAccessUser(authorization);
   return toPublicUser(user);
 }
 
