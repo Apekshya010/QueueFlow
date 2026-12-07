@@ -26,6 +26,16 @@ In a second terminal, start the worker. It picks up queued jobs and writes their
 npm run worker
 ```
 
+In a third terminal, start the portal. It is a separate React app in `portal/` and does not use port 3000. Vite serves it on port 5173 and proxies `/api` to the API.
+
+```powershell
+cd portal
+npm install
+npm run dev
+```
+
+Open http://127.0.0.1:5173. Register or log in. A refresh keeps the session. Log out returns to the login page. The Users link is shown only for an admin.
+
 `npx prisma generate` is required because the Prisma Client is not committed. `migrate dev` applies the tables in PostgreSQL.
 
 ## Check
