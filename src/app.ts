@@ -2,6 +2,7 @@ import express from "express";
 import { prisma } from "./config/database.js";
 import { redis } from "./config/redis.js";
 import { errorMiddleware, HttpError } from "./middleware/error.middleware.js";
+import { analyticsRouter } from "./modules/analytics/analytics.routes.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { jobRouter } from "./modules/jobs/job.routes.js";
 import { queueRouter } from "./modules/queues/queue.routes.js";
@@ -34,6 +35,7 @@ export function createApp(): express.Express {
   });
 
   app.use("/api/auth", authRouter);
+  app.use("/api/analytics", analyticsRouter);
   app.use("/api/jobs", jobRouter);
   app.use("/api/queues", queueRouter);
   app.use("/api/users", userRouter);

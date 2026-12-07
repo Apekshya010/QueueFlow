@@ -144,7 +144,9 @@ You can also send the requests yourself from top to bottom. Wait about 1 second 
 
 `GET /api/jobs` returns `{ items, page, pageSize, total }`. Items are newest first and omit `payload` and `result`. Each item has `id`, `type`, `status`, `attemptsMade`, `maxAttempts`, `createdAt`, `startedAt`, and `completedAt`.
 
-Optional query params: `status` (`waiting`, `delayed`, `active`, `completed`, `failed`), `type`, `page` (default 1), and `pageSize` (default 20, maximum 100). An invalid query is HTTP 400.
+Optional query params: `status` (`waiting`, `delayed`, `active`, `completed`, `failed`), `type`, `id` (matches any part of the job id), `page` (default 1), and `pageSize` (default 20, maximum 100). An invalid query is HTTP 400.
+
+`GET /api/analytics/overview` returns `total`, `waiting`, `delayed`, `active`, `completed`, and `failed`. A developer sees only their jobs. An admin sees every job.
 
 `GET /api/jobs/:id` returns the same fields plus `payload`, `result`, `error`, `priority`, `delayMs`, and `scheduledFor`. `result` is the processor's JSON object, stored unchanged. `error` is empty when the job succeeded. When it failed, `error` is the message, and in development it also includes the stack, truncated to 4000 characters. The same text is stored on that attempt. An unknown or malformed id is HTTP 404. A developer receives that same 404 for a job they do not own. The list is limited to the caller’s jobs unless the caller is an admin.
 

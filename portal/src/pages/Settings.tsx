@@ -1,8 +1,7 @@
 import { useAuth } from "../auth.js";
+import { JOB_TYPES } from "../job-types.js";
 import { roleLabel } from "../role.js";
 import { Page } from "./page.js";
-
-const jobTypes = ["SEND_EMAIL", "CSV_PROCESSING", "GENERATE_REPORT", "DATA_PROCESSING"];
 
 export function Settings() {
   const { user } = useAuth();
@@ -29,7 +28,7 @@ export function Settings() {
         </div>
         <div>
           <dt className="text-zinc-500">Job types</dt>
-          <dd className="text-zinc-900">{jobTypes.join(", ")}</dd>
+          <dd className="text-zinc-900">{JOB_TYPES.join(", ")}</dd>
         </div>
       </dl>
     </Page>

@@ -1,6 +1,7 @@
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { useAuth } from "./auth.js";
 import { Dashboard } from "./pages/Dashboard.js";
+import { JobDetailPage } from "./pages/JobDetail.js";
 import { Jobs } from "./pages/Jobs.js";
 import { Login } from "./pages/Login.js";
 import { Queues } from "./pages/Queues.js";
@@ -21,6 +22,7 @@ export function App() {
         <Route element={<Shell />}>
           <Route index element={<Dashboard />} />
           <Route path="/jobs" element={<Jobs />} />
+          <Route path="/jobs/:id" element={<JobDetailPage />} />
           <Route path="/queues" element={<Queues />} />
           <Route path="/workers" element={<Workers />} />
           <Route path="/settings" element={<Settings />} />

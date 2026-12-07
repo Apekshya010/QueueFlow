@@ -5,6 +5,7 @@ import { JOB_TYPES, MAX_DELAY_MS, MAX_PRIORITY } from "../../queue/queue.constan
 import { addJob } from "../../queue/queue.factory.js";
 import {
   claimFailedJob,
+  countJobs,
   createJob,
   findJobAttempts,
   findJobById,
@@ -45,6 +46,7 @@ const listJobsQuerySchema = z.object({
   type: z.string().trim().min(1).max(64).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  id: z.string().trim().min(1).max(36).optional(),
 });
 
 const jobIdSchema = z.uuid();
@@ -172,6 +174,7 @@ export async function listJobs(query: ListJobsQuery, actor: JobActor) {
   const { items, total } = await findJobs({
     ...(query.status ? { status: publicToDbStatus[query.status] } : {}),
     ...(query.type ? { type: query.type } : {}),
+    ...(query.id ? { idContains: query.id } : {}),
     ...(userId ? { userId } : {}),
     skip: (query.page - 1) * query.pageSize,
     take: query.pageSize,
@@ -183,6 +186,10 @@ export async function listJobs(query: ListJobsQuery, actor: JobActor) {
     pageSize: query.pageSize,
     total,
   };
+}
+
+export async function jobOverview(actor: JobActor) {
+  return countJobs(ownerId(actor));
 }
 
 export async function getJob(id: string, actor: JobActor) {

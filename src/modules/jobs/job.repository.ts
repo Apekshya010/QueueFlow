@@ -209,13 +209,31 @@ export async function findJobs(input: {
   status?: JobStatus;
   type?: string;
   userId?: string;
+  idContains?: string;
   skip: number;
   take: number;
 }) {
+  const idContains = input.idContains?.replace(/[\\%_]/g, "") ?? "";
+  let matchedIds: string[] | undefined;
+
+  if (idContains.length > 0) {
+    matchedIds = await findJobIdsByText({
+      idContains,
+      ...(input.status ? { status: input.status } : {}),
+      ...(input.type ? { type: input.type } : {}),
+      ...(input.userId ? { userId: input.userId } : {}),
+    });
+
+    if (matchedIds.length === 0) {
+      return { items: [], total: 0 };
+    }
+  }
+
   const where: Prisma.JobWhereInput = {
     ...(input.status ? { status: input.status } : {}),
     ...(input.type ? { type: input.type } : {}),
     ...(input.userId ? { userId: input.userId } : {}),
+    ...(matchedIds ? { id: { in: matchedIds } } : {}),
   };
 
   const [items, total] = await prisma.$transaction([
@@ -230,6 +248,64 @@ export async function findJobs(input: {
   ]);
 
   return { items, total };
+}
+
+export async function countJobs(userId?: string) {
+  const groups = await prisma.job.groupBy({
+    by: ["status"],
+    where: {
+      ...(userId ? { userId } : {}),
+    },
+    _count: { _all: true },
+  });
+
+  const counts = {
+    WAITING: 0,
+    DELAYED: 0,
+    ACTIVE: 0,
+    COMPLETED: 0,
+    FAILED: 0,
+  };
+
+  for (const status of reportStatuses) {
+    counts[status] = groups.find((group) => group.status === status)?._count._all ?? 0;
+  }
+
+  return {
+    total: counts.WAITING + counts.DELAYED + counts.ACTIVE + counts.COMPLETED + counts.FAILED,
+    waiting: counts.WAITING,
+    delayed: counts.DELAYED,
+    active: counts.ACTIVE,
+    completed: counts.COMPLETED,
+    failed: counts.FAILED,
+  };
+}
+
+async function findJobIdsByText(input: {
+  idContains: string;
+  status?: JobStatus;
+  type?: string;
+  userId?: string;
+}): Promise<string[]> {
+  const filters = [Prisma.sql`id::text ILIKE ${"%" + input.idContains + "%"}`];
+
+  if (input.userId) {
+    filters.push(Prisma.sql`user_id = ${input.userId}::uuid`);
+  }
+
+  if (input.status) {
+    filters.push(Prisma.sql`status::text = ${input.status}`);
+  }
+
+  if (input.type) {
+    filters.push(Prisma.sql`type = ${input.type}`);
+  }
+
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT id::text AS id FROM jobs WHERE ${Prisma.join(filters, " AND ")}
+  `;
+
+  return rows.map((row) => row.id);
 }
 
 export function findJobById(id: string, userId?: string) {
