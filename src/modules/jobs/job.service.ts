@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import type { JobStatus } from "../../generated/prisma/client.js";
+import type { JobStatus, Role } from "../../generated/prisma/client.js";
 import { JOB_TYPES, MAX_DELAY_MS, MAX_PRIORITY } from "../../queue/queue.constants.js";
 import { addJob } from "../../queue/queue.factory.js";
 import {
   claimFailedJob,
+  countJobs,
   createJob,
   findJobAttempts,
   findJobById,
@@ -45,6 +46,7 @@ const listJobsQuerySchema = z.object({
   type: z.string().trim().min(1).max(64).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  id: z.string().trim().min(1).max(36).optional(),
 });
 
 const jobIdSchema = z.uuid();
@@ -58,6 +60,11 @@ const publicToDbStatus = {
 } as const satisfies Record<z.infer<typeof publicStatusSchema>, JobStatus>;
 
 export type ListJobsQuery = z.infer<typeof listJobsQuerySchema>;
+
+export type JobActor = {
+  id: string;
+  role: Role;
+};
 
 export type RetryJobResult =
   | { outcome: "missing" }
@@ -76,7 +83,7 @@ export function parseJobId(id: unknown): string {
   return jobIdSchema.parse(id);
 }
 
-export async function submitJob(input: SubmitJobInput) {
+export async function submitJob(input: SubmitJobInput, actor: JobActor) {
   const delayMs = input.options.delay ?? 0;
   const priority = input.options.priority ?? 0;
   const job = await createJob({
@@ -87,6 +94,7 @@ export async function submitJob(input: SubmitJobInput) {
     delayMs,
     scheduledFor: delayMs > 0 ? new Date(Date.now() + delayMs) : null,
     status: delayMs > 0 ? "DELAYED" : "WAITING",
+    userId: actor.id,
   });
 
   try {
@@ -114,8 +122,9 @@ export async function submitJob(input: SubmitJobInput) {
   return setBullJobId(job.id, job.id);
 }
 
-export async function retryFailedJob(id: string): Promise<RetryJobResult> {
-  const job = await findJobForRetry(id);
+export async function retryFailedJob(id: string, actor: JobActor): Promise<RetryJobResult> {
+  const userId = ownerId(actor);
+  const job = await findScopedJob(id, userId, findJobForRetry);
 
   if (!job) {
     return { outcome: "missing" };
@@ -125,10 +134,10 @@ export async function retryFailedJob(id: string): Promise<RetryJobResult> {
     return { outcome: "conflict" };
   }
 
-  const claimed = await claimFailedJob(id);
+  const claimed = userId ? await claimFailedJob(id, userId) : await claimFailedJob(id);
 
   if (!claimed) {
-    const current = await findJobForRetry(id);
+    const current = await findScopedJob(id, userId, findJobForRetry);
     return current ? { outcome: "conflict" } : { outcome: "missing" };
   }
 
@@ -160,10 +169,13 @@ export async function retryFailedJob(id: string): Promise<RetryJobResult> {
   return { outcome: "queued", id: queued.id, status: queued.status };
 }
 
-export async function listJobs(query: ListJobsQuery) {
+export async function listJobs(query: ListJobsQuery, actor: JobActor) {
+  const userId = ownerId(actor);
   const { items, total } = await findJobs({
     ...(query.status ? { status: publicToDbStatus[query.status] } : {}),
     ...(query.type ? { type: query.type } : {}),
+    ...(query.id ? { idContains: query.id } : {}),
+    ...(userId ? { userId } : {}),
     skip: (query.page - 1) * query.pageSize,
     take: query.pageSize,
   });
@@ -176,8 +188,12 @@ export async function listJobs(query: ListJobsQuery) {
   };
 }
 
-export async function getJob(id: string) {
-  const job = await findJobById(id);
+export async function jobOverview(actor: JobActor) {
+  return countJobs(ownerId(actor));
+}
+
+export async function getJob(id: string, actor: JobActor) {
+  const job = await findScopedJob(id, ownerId(actor), findJobById);
 
   if (!job) {
     return null;
@@ -186,8 +202,8 @@ export async function getJob(id: string) {
   return toJobDetail(job);
 }
 
-export async function listJobAttempts(id: string) {
-  const job = await findJobId(id);
+export async function listJobAttempts(id: string, actor: JobActor) {
+  const job = await findScopedJob(id, ownerId(actor), findJobId);
 
   if (!job) {
     return null;
@@ -252,6 +268,22 @@ function toJobDetail(job: {
     delayMs: job.delayMs,
     scheduledFor: job.scheduledFor,
   };
+}
+
+function ownerId(actor: JobActor): string | undefined {
+  return actor.role === "ADMIN" ? undefined : actor.id;
+}
+
+function findScopedJob<T>(
+  id: string,
+  userId: string | undefined,
+  find: (id: string, userId?: string) => Promise<T>,
+): Promise<T> {
+  if (userId) {
+    return find(id, userId);
+  }
+
+  return find(id);
 }
 
 function errorText(error: unknown): string {

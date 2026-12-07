@@ -1,15 +1,19 @@
 import type { Prisma } from "../generated/prisma/client.js";
-import { summarizeJobs } from "../modules/jobs/job.repository.js";
+import { findJobOwner, summarizeJobs } from "../modules/jobs/job.repository.js";
+
+const UNASSIGNED_OWNER = "00000000-0000-0000-0000-000000000000";
 
 export async function generateReportProcessor(
   payload: unknown,
   jobId: string,
 ): Promise<Prisma.InputJsonObject> {
   const range = readRange(payload);
+  const userId = await reportOwnerId(jobId);
   const report = await summarizeJobs({
     excludeJobId: jobId,
     ...(range.from ? { from: range.from } : {}),
     ...(range.to ? { to: range.to } : {}),
+    ...(userId ? { userId } : {}),
   });
 
   const counted =
@@ -37,6 +41,16 @@ export async function generateReportProcessor(
       completedAt: failure.completedAt ? failure.completedAt.toISOString() : null,
     })),
   };
+}
+
+async function reportOwnerId(jobId: string): Promise<string | undefined> {
+  const owner = await findJobOwner(jobId);
+
+  if (owner?.user?.role === "ADMIN") {
+    return undefined;
+  }
+
+  return owner?.userId ?? UNASSIGNED_OWNER;
 }
 
 function readRange(payload: unknown): { from?: Date; to?: Date } {

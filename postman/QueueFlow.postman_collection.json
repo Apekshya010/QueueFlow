@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "QueueFlow",
-    "description": "Phase 3 milestone. Start the API with npm run dev and the worker with npm run worker. Run the folders from top to bottom with the Collection Runner, or send each request in order. Requests that need the worker to finish wait before they send. Do not restart the worker during folder 3, or the failOnce hook forgets the job and the manual retry fails again. There is no cancel endpoint.",
+    "description": "Start the API with npm run dev and the worker with npm run worker. Run npm run seed once so the collection can log in as the admin. Job and queue requests send that bearer token. Run the folders from top to bottom with the Collection Runner, or send each request in order. Requests that need the worker to finish wait before they send. Do not restart the worker during folder 3, or the failOnce hook forgets the job and the manual retry fails again. There is no cancel endpoint.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -19,7 +19,39 @@
     { "key": "dataUnknownJobId", "value": "" },
     { "key": "delayedJobId", "value": "" },
     { "key": "priorityJobId", "value": "" },
-    { "key": "pausedJobId", "value": "" }
+    { "key": "pausedJobId", "value": "" },
+    { "key": "accessToken", "value": "" }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      { "key": "token", "value": "{{accessToken}}", "type": "string" }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (pm.collectionVariables.get('accessToken')) { return; }",
+          "const response = await pm.sendRequest({",
+          "  url: pm.collectionVariables.get('baseUrl') + '/api/auth/login',",
+          "  method: 'POST',",
+          "  header: { 'Content-Type': 'application/json' },",
+          "  body: {",
+          "    mode: 'raw',",
+          "    raw: JSON.stringify({ email: 'admin@queueflow.local', password: 'change-me-admin' })",
+          "  }",
+          "});",
+          "const body = response.json();",
+          "if (!body.data || !body.data.token) {",
+          "  throw new Error('Admin login failed. Run npm run seed and try again.');",
+          "}",
+          "pm.collectionVariables.set('accessToken', body.data.token);"
+        ]
+      }
+    }
   ],
   "item": [
     {

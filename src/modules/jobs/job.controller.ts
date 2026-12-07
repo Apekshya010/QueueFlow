@@ -10,6 +10,7 @@ import {
   parseSubmitJob,
   submitJob,
   retryFailedJob,
+  type JobActor,
   type ListJobsQuery,
   type SubmitJobInput,
 } from "./job.service.js";
@@ -29,7 +30,13 @@ export function postJob(req: Request, res: Response, next: NextFunction): void {
     return;
   }
 
-  submitJob(input)
+  const actor = actorFrom(req, next);
+
+  if (!actor) {
+    return;
+  }
+
+  submitJob(input, actor)
     .then((job) => {
       res.status(202).json({
         success: true,
@@ -58,7 +65,13 @@ export function getJobs(req: Request, res: Response, next: NextFunction): void {
     return;
   }
 
-  listJobs(query)
+  const actor = actorFrom(req, next);
+
+  if (!actor) {
+    return;
+  }
+
+  listJobs(query, actor)
     .then((data) => {
       res.status(200).json({
         success: true,
@@ -83,7 +96,13 @@ export function getJobById(req: Request, res: Response, next: NextFunction): voi
     return;
   }
 
-  getJob(id)
+  const actor = actorFrom(req, next);
+
+  if (!actor) {
+    return;
+  }
+
+  getJob(id, actor)
     .then((job) => {
       if (!job) {
         next(new HttpError(404, "Job not found"));
@@ -113,7 +132,13 @@ export function getJobAttempts(req: Request, res: Response, next: NextFunction):
     return;
   }
 
-  listJobAttempts(id)
+  const actor = actorFrom(req, next);
+
+  if (!actor) {
+    return;
+  }
+
+  listJobAttempts(id, actor)
     .then((attempts) => {
       if (!attempts) {
         next(new HttpError(404, "Job not found"));
@@ -143,7 +168,13 @@ export function postJobRetry(req: Request, res: Response, next: NextFunction): v
     return;
   }
 
-  retryFailedJob(id)
+  const actor = actorFrom(req, next);
+
+  if (!actor) {
+    return;
+  }
+
+  retryFailedJob(id, actor)
     .then((result) => {
       if (result.outcome === "missing") {
         next(new HttpError(404, "Job not found"));
@@ -165,6 +196,15 @@ export function postJobRetry(req: Request, res: Response, next: NextFunction): v
       });
     })
     .catch(next);
+}
+
+function actorFrom(req: Request, next: NextFunction): JobActor | undefined {
+  if (!req.user) {
+    next(new HttpError(401, "Missing access token"));
+    return undefined;
+  }
+
+  return req.user;
 }
 
 function firstParam(value: string | string[] | undefined): string {
