@@ -7,6 +7,7 @@ import { authRouter } from "./modules/auth/auth.routes.js";
 import { jobRouter } from "./modules/jobs/job.routes.js";
 import { queueRouter } from "./modules/queues/queue.routes.js";
 import { userRouter } from "./modules/users/user.routes.js";
+import { workerRouter } from "./modules/workers/worker.routes.js";
 
 const HEALTH_TIMEOUT_MS = 2000;
 
@@ -39,6 +40,7 @@ export function createApp(): express.Express {
   app.use("/api/jobs", jobRouter);
   app.use("/api/queues", queueRouter);
   app.use("/api/users", userRouter);
+  app.use("/api/workers", workerRouter);
 
   app.use((_req, _res, next) => {
     next(new HttpError(404, "Not found"));

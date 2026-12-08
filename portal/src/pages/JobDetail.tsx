@@ -90,6 +90,12 @@ export function JobDetailPage() {
           <dl className="grid gap-2 text-sm">
             <Row label="Id" value={job.id} />
             <Row label="Type" value={job.type} />
+            {job.createdBy !== undefined ? (
+              <Row
+                label="Created by"
+                value={job.createdBy ? `${job.createdBy.name} (${job.createdBy.email})` : "—"}
+              />
+            ) : null}
             <Row label="Attempts" value={`${job.attemptsMade}/${job.maxAttempts}`} />
             <Row label="Created" value={formatWhen(job.createdAt)} />
             <Row label="Started" value={formatWhen(job.startedAt)} />

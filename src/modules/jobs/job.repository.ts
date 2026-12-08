@@ -10,6 +10,13 @@ const jobListSelect = {
   createdAt: true,
   startedAt: true,
   completedAt: true,
+  user: {
+    select: {
+      id: true,
+      name: true,
+      email: true,
+    },
+  },
 } satisfies Prisma.JobSelect;
 
 const jobDetailSelect = {
