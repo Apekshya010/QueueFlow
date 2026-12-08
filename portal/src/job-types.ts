@@ -20,6 +20,7 @@ export type JobSummary = {
   createdAt: string;
   startedAt: string | null;
   completedAt: string | null;
+  createdBy?: { id: string; name: string; email: string } | null;
 };
 
 export type JobDetail = JobSummary & {

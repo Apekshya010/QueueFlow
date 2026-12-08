@@ -57,6 +57,16 @@ model Job {
   @@map("jobs")
 }
 
+model WorkerHeartbeat {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  pid         Int
+  concurrency Int
+  lastSeenAt  DateTime @map("last_seen_at")
+
+  @@map("worker_heartbeats")
+}
+
 model JobAttempt {
   id            String    @id @default(uuid()) @db.Uuid
   jobId         String    @map("job_id") @db.Uuid

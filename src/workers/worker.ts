@@ -11,8 +11,11 @@ import {
 import type { Prisma } from "../generated/prisma/client.js";
 import { processors } from "../processors/index.js";
 import { QUEUE_NAME, type QueueJobData } from "../queue/queue.constants.js";
+import { saveHeartbeat } from "../modules/workers/worker.repository.js";
 
 const STORED_ERROR_LIMIT = 4000;
+const HEARTBEAT_MS = 10_000;
+const WORKER_NAME = "queueflow-worker";
 
 const worker = new Worker<QueueJobData, Prisma.InputJsonObject>(
   QUEUE_NAME,
@@ -104,6 +107,28 @@ worker.on("ready", () => {
   );
 });
 
+let heartbeatId: string | null = null;
+let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+
+function beat(): void {
+  saveHeartbeat({
+    id: heartbeatId,
+    name: WORKER_NAME,
+    pid: process.pid,
+    concurrency: env.WORKER_CONCURRENCY,
+  })
+    .then((id) => {
+      heartbeatId = id;
+    })
+    .catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : "unknown error";
+      console.error(`Worker heartbeat failed: ${message}`);
+    });
+}
+
+beat();
+heartbeatTimer = setInterval(beat, HEARTBEAT_MS);
+
 function storedResult(value: unknown): Prisma.InputJsonObject {
   let serialized: string;
 
@@ -174,6 +199,11 @@ async function shutdown(): Promise<void> {
   }
 
   shuttingDown = true;
+
+  if (heartbeatTimer) {
+    clearInterval(heartbeatTimer);
+  }
+
   await worker.close();
   await disconnectDatabase();
   await disconnectRedis();

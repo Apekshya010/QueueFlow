@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, api } from "../api.js";
+import { useAuth } from "../auth.js";
 import {
   JOB_STATUSES,
   JOB_TYPES,
@@ -14,6 +15,8 @@ import { StatusBadge } from "../status.js";
 const PAGE_SIZE = 20;
 
 export function Jobs() {
+  const { user } = useAuth();
+  const showOwner = user?.role === "admin";
   const [params, setParams] = useSearchParams();
   const id = params.get("id") ?? "";
   const status = params.get("status") ?? "";
@@ -131,6 +134,7 @@ export function Jobs() {
             <tr>
               <th className="px-3 py-2 font-medium">Id</th>
               <th className="px-3 py-2 font-medium">Type</th>
+              {showOwner ? <th className="px-3 py-2 font-medium">Created by</th> : null}
               <th className="px-3 py-2 font-medium">Status</th>
               <th className="px-3 py-2 font-medium">Attempts</th>
               <th className="px-3 py-2 font-medium">Created</th>
@@ -145,6 +149,18 @@ export function Jobs() {
                   </Link>
                 </td>
                 <td className="px-3 py-2">{job.type}</td>
+                {showOwner ? (
+                  <td className="px-3 py-2">
+                    {job.createdBy ? (
+                      <span>
+                        {job.createdBy.name}
+                        <span className="block text-zinc-500">{job.createdBy.email}</span>
+                      </span>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                ) : null}
                 <td className="px-3 py-2">
                   <StatusBadge status={job.status} />
                 </td>
@@ -156,7 +172,7 @@ export function Jobs() {
             ))}
             {list && list.items.length === 0 ? (
               <tr>
-                <td className="px-3 py-6 text-zinc-500" colSpan={5}>
+                <td className="px-3 py-6 text-zinc-500" colSpan={showOwner ? 6 : 5}>
                   No jobs match these filters.
                 </td>
               </tr>

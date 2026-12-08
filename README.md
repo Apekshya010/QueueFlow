@@ -68,7 +68,7 @@ The API listens on port 3000. PostgreSQL is on port 5432 and Redis is on port 63
 
 `GET /api/users` and `PATCH /api/users/:id` are admin only. The list returns `id`, `name`, `email`, `role`, and `createdAt`, newest first. It never includes `passwordHash`. The patch body is `{ "role": "admin" }` or `{ "role": "developer" }`. Any other field, including `passwordHash`, is HTTP 400. An unknown user is HTTP 404. Demoting the only remaining admin is HTTP 409. A developer calling either route is HTTP 403. Their own profile stays on `GET /api/auth/me`. The next login issues a token with the new role.
 
-`/api/jobs` and `/api/queues` require the bearer token. A missing or invalid token is HTTP 401. The user is loaded from PostgreSQL, so the role is the current one. A developer lists, reads, and retries only jobs they submitted. Another user's job id is HTTP 404. An admin sees and retries every job, including older rows with no owner. New jobs store that caller's user id. `POST /api/queues/:id/pause` and `POST /api/queues/:id/resume` are admin only. A developer receives HTTP 403. Queue list, detail, and stats are open to any signed-in user.
+`/api/jobs`, `/api/queues`, and `/api/workers` require the bearer token. A missing or invalid token is HTTP 401. The user is loaded from PostgreSQL, so the role is the current one. A developer lists, reads, and retries only jobs they submitted. Another user's job id is HTTP 404. An admin sees and retries every job, including older rows with no owner. New jobs store that caller's user id. `POST /api/queues/:id/pause` and `POST /api/queues/:id/resume` are admin only. A developer receives HTTP 403. Queue list, detail, and stats are open to any signed-in user.
 
 Seed one admin from `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` (at least 8 characters). The local defaults are `admin@queueflow.local` and `change-me-admin`. Running it again updates that user's password and sets the role to admin.
 
@@ -117,6 +117,12 @@ There is one queue, `default`, which is BullMQ's `queueflow-default`. These rout
 
 The worker reads `WORKER_CONCURRENCY` at startup (default 5, maximum 50). That is how many jobs one worker process may run at once. Restart the worker after changing it.
 
+## Workers
+
+The worker writes one row to `worker_heartbeats` when it starts, then updates `lastSeenAt` every 10 seconds. Stopping the process leaves the row in place, so it becomes unhealthy instead of disappearing.
+
+`GET /api/workers` returns every row: `id`, `name`, `pid`, `concurrency`, `lastSeenAt`, and `healthy`. `healthy` is true when `lastSeenAt` is within the last 30 seconds. `GET /api/workers/:id` returns one row. An unknown or malformed id is HTTP 404. Any signed-in user can read these routes.
+
 ## Response contract
 
 Submit and retry return `202` with `{ success, message, data: { jobId, status: "waiting" } }`. That status is the state the API assigned when it accepted the job. A later GET shows `active`, `completed`, or `failed` after the worker moves the row.
@@ -142,13 +148,13 @@ You can also send the requests yourself from top to bottom. Wait about 1 second 
 
 ## List and fetch jobs
 
-`GET /api/jobs` returns `{ items, page, pageSize, total }`. Items are newest first and omit `payload` and `result`. Each item has `id`, `type`, `status`, `attemptsMade`, `maxAttempts`, `createdAt`, `startedAt`, and `completedAt`.
+`GET /api/jobs` returns `{ items, page, pageSize, total }`. Items are newest first and omit `payload` and `result`. Each item has `id`, `type`, `status`, `attemptsMade`, `maxAttempts`, `createdAt`, `startedAt`, and `completedAt`. An admin item also has `createdBy`: `{ id, name, email }`, or `null` when the job has no owner. A developer response omits `createdBy`.
 
 Optional query params: `status` (`waiting`, `delayed`, `active`, `completed`, `failed`), `type`, `id` (matches any part of the job id), `page` (default 1), and `pageSize` (default 20, maximum 100). An invalid query is HTTP 400.
 
 `GET /api/analytics/overview` returns `total`, `waiting`, `delayed`, `active`, `completed`, and `failed`. A developer sees only their jobs. An admin sees every job.
 
-`GET /api/jobs/:id` returns the same fields plus `payload`, `result`, `error`, `priority`, `delayMs`, and `scheduledFor`. `result` is the processor's JSON object, stored unchanged. `error` is empty when the job succeeded. When it failed, `error` is the message, and in development it also includes the stack, truncated to 4000 characters. The same text is stored on that attempt. An unknown or malformed id is HTTP 404. A developer receives that same 404 for a job they do not own. The list is limited to the caller’s jobs unless the caller is an admin.
+`GET /api/jobs/:id` returns the same fields plus `payload`, `result`, `error`, `priority`, `delayMs`, and `scheduledFor`. An admin detail also includes `createdBy`, with the same shape as the list. `result` is the processor's JSON object, stored unchanged. `error` is empty when the job succeeded. When it failed, `error` is the message, and in development it also includes the stack, truncated to 4000 characters. The same text is stored on that attempt. An unknown or malformed id is HTTP 404. A developer receives that same 404 for a job they do not own. The list is limited to the caller’s jobs unless the caller is an admin.
 
 `GET /api/jobs/:id/attempts` returns that job's execution attempts in order. Each attempt has `id`, `attemptNumber`, `status`, `error`, `startedAt`, and `completedAt`. A job that has not started returns an empty list. An unknown id is HTTP 404.
 

@@ -181,7 +181,7 @@ export async function listJobs(query: ListJobsQuery, actor: JobActor) {
   });
 
   return {
-    items: items.map(toListItem),
+    items: items.map((job) => toListItem(job, actor.role === "ADMIN")),
     page: query.page,
     pageSize: query.pageSize,
     total,
@@ -199,7 +199,7 @@ export async function getJob(id: string, actor: JobActor) {
     return null;
   }
 
-  return toJobDetail(job);
+  return toJobDetail(job, actor.role === "ADMIN");
 }
 
 export async function listJobAttempts(id: string, actor: JobActor) {
@@ -221,16 +221,20 @@ export async function listJobAttempts(id: string, actor: JobActor) {
   }));
 }
 
-function toListItem(job: {
-  id: string;
-  type: string;
-  status: JobStatus;
-  attemptsMade: number;
-  maxAttempts: number;
-  createdAt: Date;
-  startedAt: Date | null;
-  completedAt: Date | null;
-}) {
+function toListItem(
+  job: {
+    id: string;
+    type: string;
+    status: JobStatus;
+    attemptsMade: number;
+    maxAttempts: number;
+    createdAt: Date;
+    startedAt: Date | null;
+    completedAt: Date | null;
+    user: { id: string; name: string; email: string } | null;
+  },
+  includeOwner: boolean,
+) {
   return {
     id: job.id,
     type: job.type,
@@ -240,6 +244,13 @@ function toListItem(job: {
     createdAt: job.createdAt,
     startedAt: job.startedAt,
     completedAt: job.completedAt,
+    ...(includeOwner
+      ? {
+          createdBy: job.user
+            ? { id: job.user.id, name: job.user.name, email: job.user.email }
+            : null,
+        }
+      : {}),
   };
 }
 
@@ -258,9 +269,10 @@ function toJobDetail(job: {
   priority: number;
   delayMs: number;
   scheduledFor: Date | null;
-}) {
+  user: { id: string; name: string; email: string } | null;
+}, includeOwner: boolean) {
   return {
-    ...toListItem(job),
+    ...toListItem(job, includeOwner),
     payload: job.payload,
     result: job.result,
     error: job.error,
