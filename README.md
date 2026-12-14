@@ -56,6 +56,27 @@ The API listens on port 3000. PostgreSQL is on port 5432 and Redis is on port 63
 
 If Redis stops, the API and the worker stay up. `GET /health` returns HTTP 503 with `redis` set to `down`. The client retries with the delay capped at 2 seconds, and logs `Redis unavailable; retrying` at most once every 5 seconds. When Redis is back, the log says `Redis connection restored`, health returns HTTP 200, and the worker picks up waiting jobs. A Redis error does not stop either process.
 
+## Logs
+
+The API and the worker write one JSON object per line with pino. An HTTP line has `method`, `path`, `status`, and `duration` (milliseconds). The path has no query string. A job line has `jobId`, `type`, `attempt`, and `outcome`: `active`, `completed`, `failed`, `waiting`, `stalled`, or `already completed`. A failed job line contains that job id and type. Info logs do not include passwords, tokens, or job payloads.
+
+## Tests
+
+```powershell
+npm test
+```
+
+That run does not need Docker. It checks that Zod rejects a bad job body, `SEND_EMAIL` throws when `to` is missing, retry is rejected unless the job is `failed`, and the processor registry has all four types.
+
+With Compose up and the queue not paused:
+
+```powershell
+$env:RUN_INTEGRATION = "1"
+npm test
+```
+
+The integration test registers a user, submits `SEND_EMAIL`, starts a worker, and waits until that row is `completed`. It deletes the user and the job when it finishes. Leave `RUN_INTEGRATION` unset for the Docker-free run.
+
 ## Authentication
 
 `JWT_SECRET` must be at least 16 characters. Register and login return a bearer token that expires in 8 hours. The token payload is `sub` (user id) and `role` (`ADMIN` or `DEVELOPER`). Send it as `Authorization: Bearer <token>`.
@@ -89,7 +110,7 @@ curl.exe -X POST http://127.0.0.1:3000/api/auth/logout
 
 `POST /api/jobs` accepts `SEND_EMAIL`, `CSV_PROCESSING`, `GENERATE_REPORT`, and `DATA_PROCESSING`. Any other `type` is HTTP 400 and is not stored. The response is HTTP 202 as soon as the job is stored and queued. The worker, running separately, then marks that row active and, when the task finishes, completed. The queue job id is saved on the row as `bull_job_id`. If Redis cannot accept the job, that row is marked `FAILED` and the API returns HTTP 503.
 
-`SEND_EMAIL` simulates sending an email. `CSV_PROCESSING` reads a file from the `samples` directory. `payload.fileName` defaults to `employees.csv`. The name must resolve inside `samples`; a value such as `../package.json` fails the job. `payload.fileUrl` is ignored and is not fetched. The result is `{ rowCount, columns, preview }`, and `preview` has at most five rows. An empty file, a blank or duplicate header column, or a row with the wrong number of columns fails the job. `payload.holdMs` is a dev hook that waits that many milliseconds before reading the file. It must be an integer from 0 to 5000.
+`SEND_EMAIL` simulates sending an email. The send is recorded in `email_log`, one row per job. A second run for that job returns the stored result and does not log another send. `CSV_PROCESSING`, `GENERATE_REPORT`, and `DATA_PROCESSING` only compute a result, so running them again overwrites that result. If the job row is already `completed`, the worker does not call the processor. `CSV_PROCESSING` reads a file from the `samples` directory. `payload.fileName` defaults to `employees.csv`. The name must resolve inside `samples`; a value such as `../package.json` fails the job. `payload.fileUrl` is ignored and is not fetched. The result is `{ rowCount, columns, preview }`, and `preview` has at most five rows. An empty file, a blank or duplicate header column, or a row with the wrong number of columns fails the job. `payload.holdMs` is a dev hook that waits that many milliseconds before reading the file. It must be an integer from 0 to 5000.
 
 `GENERATE_REPORT` counts jobs by status and by type, and lists up to ten failures (`id`, `type`, `error`, `completedAt`), newest finished first. A developer’s report counts only that user’s jobs. An admin’s report counts every job. Optional `payload.from` and `payload.to` are inclusive ISO timestamps on `createdAt`. The report job is left out of its own counts. A range with no rows returns zero status counts, an empty `byType` object, and an empty failure list. A bad date, or a `from` later than `to`, fails the job.
 

@@ -1,28 +1,72 @@
-import type { Prisma } from "../generated/prisma/client.js";
+import { prisma } from "../config/database.js";
+import { Prisma } from "../generated/prisma/client.js";
+import { logger } from "../utils/logger.js";
 
 const failedOnce = new Set<string>();
+const SENT_RESULT = { message: "Email sent successfully" } satisfies Prisma.InputJsonObject;
 
 export async function sendEmailProcessor(
   payload: unknown,
   jobId: string,
 ): Promise<Prisma.InputJsonObject> {
-  if (readFailOnce(payload) && !failedOnce.has(jobId)) {
-    failedOnce.add(jobId);
-    throw new Error("Simulated first-attempt failure");
-  }
-
   const email = readEmail(payload);
   const holdMs = readHoldMs(payload);
+  const alreadySent = await prisma.emailLog.findUnique({
+    where: { jobId },
+    select: { result: true },
+  });
+
+  if (alreadySent) {
+    return resultOf(alreadySent.result);
+  }
 
   if (holdMs > 0) {
     await new Promise((resolve) => setTimeout(resolve, holdMs));
   }
 
-  console.log(
-    `Sending email for job ${jobId} to ${email.to} with subject "${email.subject}"`,
-  );
+  if (readFailOnce(payload) && !failedOnce.has(jobId)) {
+    failedOnce.add(jobId);
+    throw new Error("Simulated first-attempt failure");
+  }
 
-  return { message: "Email sent successfully" };
+  try {
+    await prisma.emailLog.create({
+      data: {
+        jobId,
+        to: email.to,
+        subject: email.subject,
+        body: email.body,
+        result: SENT_RESULT,
+      },
+    });
+  } catch (error) {
+    if (!isUniqueConflict(error)) {
+      throw error;
+    }
+
+    const existing = await prisma.emailLog.findUnique({
+      where: { jobId },
+      select: { result: true },
+    });
+
+    return resultOf(existing?.result);
+  }
+
+  logger.info({ jobId, type: "SEND_EMAIL" }, `Sending email for job ${jobId}`);
+
+  return SENT_RESULT;
+}
+
+function resultOf(value: Prisma.JsonValue | undefined): Prisma.InputJsonObject {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return SENT_RESULT;
+  }
+
+  return value;
+}
+
+function isUniqueConflict(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 }
 
 function readHoldMs(payload: unknown): number {

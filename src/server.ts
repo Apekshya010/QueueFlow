@@ -3,11 +3,12 @@ import { disconnectDatabase } from "./config/database.js";
 import { env } from "./config/env.js";
 import { disconnectRedis } from "./config/redis.js";
 import { closeQueue } from "./queue/queue.factory.js";
+import { logger } from "./utils/logger.js";
 
 const app = createApp();
 
 const server = app.listen(env.PORT, () => {
-  console.log(`QueueFlow API listening on port ${env.PORT}`);
+  logger.info(`QueueFlow API listening on port ${env.PORT}`);
 });
 
 let shuttingDown = false;
@@ -32,7 +33,7 @@ server.on("request", (_req, res) => {
 });
 
 async function shutdown(): Promise<void> {
-  console.log("QueueFlow API shutting down; waiting for in-flight requests");
+  logger.info("QueueFlow API shutting down; waiting for in-flight requests");
 
   try {
     await stopAccepting();
@@ -42,7 +43,7 @@ async function shutdown(): Promise<void> {
     await disconnectRedis();
   }
 
-  console.log("QueueFlow API stopped");
+  logger.info("QueueFlow API stopped");
 }
 
 function stopAccepting(): Promise<void> {
@@ -62,19 +63,19 @@ function stopAccepting(): Promise<void> {
 
 function handleSignal(signal: NodeJS.Signals): void {
   if (shuttingDown) {
-    console.error(`Received ${signal} again, forcing exit`);
+    logger.error(`Received ${signal} again, forcing exit`);
     process.exit(1);
   }
 
   shuttingDown = true;
-  console.log(`Received ${signal}, shutting down`);
+  logger.info(`Received ${signal}, shutting down`);
 
   shutdown()
     .then(() => {
       process.exit(0);
     })
     .catch((error: unknown) => {
-      console.error(error);
+      logger.error(error instanceof Error ? error.message : "QueueFlow API shutdown failed");
       process.exit(1);
     });
 }

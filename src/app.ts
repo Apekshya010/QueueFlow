@@ -2,6 +2,7 @@ import express from "express";
 import { prisma } from "./config/database.js";
 import { redis } from "./config/redis.js";
 import { errorMiddleware, HttpError } from "./middleware/error.middleware.js";
+import { requestLogger } from "./middleware/request-logger.js";
 import { analyticsRouter } from "./modules/analytics/analytics.routes.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { jobRouter } from "./modules/jobs/job.routes.js";
@@ -16,6 +17,7 @@ type DependencyStatus = "up" | "down";
 export function createApp(): express.Express {
   const app = express();
 
+  app.use(requestLogger);
   app.use(express.json());
 
   app.get("/health", async (_req, res) => {

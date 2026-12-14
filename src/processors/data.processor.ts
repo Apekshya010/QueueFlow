@@ -1,4 +1,5 @@
 import type { Prisma } from "../generated/prisma/client.js";
+import { logger } from "../utils/logger.js";
 import { readSampleTable } from "./csv.processor.js";
 
 const NORMALIZE_EMAILS = "normalize-emails";
@@ -36,8 +37,9 @@ export async function dataProcessingProcessor(
     }
   }
 
-  console.log(
-    `DATA_PROCESSING job ${jobId} normalize-emails read ${fileName} (${table.rows.length} rows, ${invalidRows} invalid)`,
+  logger.info(
+    { jobId, type: "DATA_PROCESSING", inputRows: table.rows.length, invalidRows },
+    `DATA_PROCESSING job ${jobId} read ${table.rows.length} rows`,
   );
 
   return {
