@@ -12,14 +12,41 @@ const server = app.listen(env.PORT, () => {
 
 let shuttingDown = false;
 
+server.on("request", (_req, res) => {
+  let settled = false;
+
+  const finish = (): void => {
+    if (settled) {
+      return;
+    }
+
+    settled = true;
+
+    if (shuttingDown) {
+      server.closeIdleConnections();
+    }
+  };
+
+  res.on("finish", finish);
+  res.on("close", finish);
+});
+
 async function shutdown(): Promise<void> {
-  if (shuttingDown) {
-    return;
+  console.log("QueueFlow API shutting down; waiting for in-flight requests");
+
+  try {
+    await stopAccepting();
+    await closeQueue();
+  } finally {
+    await disconnectDatabase();
+    await disconnectRedis();
   }
 
-  shuttingDown = true;
+  console.log("QueueFlow API stopped");
+}
 
-  await new Promise<void>((resolve, reject) => {
+function stopAccepting(): Promise<void> {
+  return new Promise((resolve, reject) => {
     server.close((error) => {
       if (error) {
         reject(error);
@@ -28,14 +55,20 @@ async function shutdown(): Promise<void> {
 
       resolve();
     });
-  });
 
-  await closeQueue();
-  await disconnectDatabase();
-  await disconnectRedis();
+    server.closeIdleConnections();
+  });
 }
 
-process.once("SIGINT", () => {
+function handleSignal(signal: NodeJS.Signals): void {
+  if (shuttingDown) {
+    console.error(`Received ${signal} again, forcing exit`);
+    process.exit(1);
+  }
+
+  shuttingDown = true;
+  console.log(`Received ${signal}, shutting down`);
+
   shutdown()
     .then(() => {
       process.exit(0);
@@ -44,4 +77,12 @@ process.once("SIGINT", () => {
       console.error(error);
       process.exit(1);
     });
+}
+
+process.on("SIGINT", () => {
+  handleSignal("SIGINT");
+});
+
+process.on("SIGTERM", () => {
+  handleSignal("SIGTERM");
 });

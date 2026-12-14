@@ -63,10 +63,25 @@ export function markJobFailed(id: string, error: string) {
   });
 }
 
+export const INTERRUPTED_ATTEMPT_ERROR = "Worker stopped before the attempt finished";
+
 export function markJobActive(id: string, attemptNumber: number) {
   const startedAt = new Date();
 
   return prisma.$transaction(async (tx) => {
+    await tx.jobAttempt.updateMany({
+      where: {
+        jobId: id,
+        status: "ACTIVE",
+        attemptNumber: { not: attemptNumber },
+      },
+      data: {
+        status: "FAILED",
+        error: INTERRUPTED_ATTEMPT_ERROR,
+        completedAt: startedAt,
+      },
+    });
+
     const job = await tx.job.update({
       where: { id },
       data: {
@@ -135,7 +150,54 @@ export function markJobAttemptEnded(
   const completedAt = new Date();
 
   return prisma.$transaction(async (tx) => {
-    const job = await tx.job.update({
+    const attempt = await tx.jobAttempt.findUnique({
+      where: {
+        jobId_attemptNumber: {
+          jobId: id,
+          attemptNumber,
+        },
+      },
+      select: { id: true },
+    });
+
+    if (attempt) {
+      await tx.jobAttempt.update({
+        where: { id: attempt.id },
+        data: {
+          status: "FAILED",
+          error,
+          completedAt,
+        },
+      });
+    } else if (terminal) {
+      await tx.jobAttempt.updateMany({
+        where: {
+          jobId: id,
+          status: "ACTIVE",
+        },
+        data: {
+          status: "FAILED",
+          error,
+          completedAt,
+        },
+      });
+    } else {
+      await tx.jobAttempt.update({
+        where: {
+          jobId_attemptNumber: {
+            jobId: id,
+            attemptNumber,
+          },
+        },
+        data: {
+          status: "FAILED",
+          error,
+          completedAt,
+        },
+      });
+    }
+
+    return tx.job.update({
       where: { id },
       data: {
         status: terminal ? "FAILED" : "WAITING",
@@ -144,22 +206,55 @@ export function markJobAttemptEnded(
         ...(terminal ? { completedAt } : {}),
       },
     });
+  });
+}
 
-    await tx.jobAttempt.update({
+export async function releaseStalledJob(bullJobId: string, staleBefore: Date): Promise<string | null> {
+  return prisma.$transaction(async (tx) => {
+    const job = await tx.job.findFirst({
+      where: { bullJobId },
+      select: { id: true, status: true },
+    });
+
+    if (!job || job.status === "COMPLETED" || job.status === "FAILED") {
+      return null;
+    }
+
+    const closed = await tx.jobAttempt.updateMany({
       where: {
-        jobId_attemptNumber: {
-          jobId: id,
-          attemptNumber,
-        },
+        jobId: job.id,
+        status: "ACTIVE",
+        startedAt: { lte: staleBefore },
       },
       data: {
         status: "FAILED",
-        error,
-        completedAt,
+        error: INTERRUPTED_ATTEMPT_ERROR,
+        completedAt: new Date(),
       },
     });
 
-    return job;
+    if (closed.count === 0) {
+      return null;
+    }
+
+    const openAttempts = await tx.jobAttempt.count({
+      where: {
+        jobId: job.id,
+        status: "ACTIVE",
+      },
+    });
+
+    if (openAttempts === 0 && job.status === "ACTIVE") {
+      await tx.job.update({
+        where: { id: job.id },
+        data: {
+          status: "WAITING",
+          error: INTERRUPTED_ATTEMPT_ERROR,
+        },
+      });
+    }
+
+    return job.id;
   });
 }
 
