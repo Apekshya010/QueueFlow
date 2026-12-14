@@ -10,6 +10,12 @@ export async function csvProcessingProcessor(
   jobId: string,
 ): Promise<Prisma.InputJsonObject> {
   const fileName = readFileName(payload);
+  const holdMs = readHoldMs(payload);
+
+  if (holdMs > 0) {
+    await new Promise((resolve) => setTimeout(resolve, holdMs));
+  }
+
   const table = await readSampleTable(fileName);
   const preview = table.rows.slice(0, PREVIEW_LIMIT).map((row) => {
     const record: Record<string, string> = {};
@@ -28,6 +34,24 @@ export async function csvProcessingProcessor(
     columns: table.columns,
     preview,
   };
+}
+
+function readHoldMs(payload: unknown): number {
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+    return 0;
+  }
+
+  const value = (payload as Record<string, unknown>).holdMs;
+
+  if (value === undefined) {
+    return 0;
+  }
+
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 5000) {
+    throw new Error("holdMs must be an integer from 0 to 5000");
+  }
+
+  return value;
 }
 
 function readFileName(payload: unknown): string {

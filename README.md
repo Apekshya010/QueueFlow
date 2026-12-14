@@ -54,6 +54,8 @@ Phase 1 is done when the response is HTTP 200 and both dependencies are up:
 
 The API listens on port 3000. PostgreSQL is on port 5432 and Redis is on port 6379, both from Docker Compose.
 
+If Redis stops, the API and the worker stay up. `GET /health` returns HTTP 503 with `redis` set to `down`. The client retries with the delay capped at 2 seconds, and logs `Redis unavailable; retrying` at most once every 5 seconds. When Redis is back, the log says `Redis connection restored`, health returns HTTP 200, and the worker picks up waiting jobs. A Redis error does not stop either process.
+
 ## Authentication
 
 `JWT_SECRET` must be at least 16 characters. Register and login return a bearer token that expires in 8 hours. The token payload is `sub` (user id) and `role` (`ADMIN` or `DEVELOPER`). Send it as `Authorization: Bearer <token>`.
@@ -87,7 +89,7 @@ curl.exe -X POST http://127.0.0.1:3000/api/auth/logout
 
 `POST /api/jobs` accepts `SEND_EMAIL`, `CSV_PROCESSING`, `GENERATE_REPORT`, and `DATA_PROCESSING`. Any other `type` is HTTP 400 and is not stored. The response is HTTP 202 as soon as the job is stored and queued. The worker, running separately, then marks that row active and, when the task finishes, completed. The queue job id is saved on the row as `bull_job_id`. If Redis cannot accept the job, that row is marked `FAILED` and the API returns HTTP 503.
 
-`SEND_EMAIL` simulates sending an email. `CSV_PROCESSING` reads a file from the `samples` directory. `payload.fileName` defaults to `employees.csv`. The name must resolve inside `samples`; a value such as `../package.json` fails the job. `payload.fileUrl` is ignored and is not fetched. The result is `{ rowCount, columns, preview }`, and `preview` has at most five rows. An empty file, a blank or duplicate header column, or a row with the wrong number of columns fails the job.
+`SEND_EMAIL` simulates sending an email. `CSV_PROCESSING` reads a file from the `samples` directory. `payload.fileName` defaults to `employees.csv`. The name must resolve inside `samples`; a value such as `../package.json` fails the job. `payload.fileUrl` is ignored and is not fetched. The result is `{ rowCount, columns, preview }`, and `preview` has at most five rows. An empty file, a blank or duplicate header column, or a row with the wrong number of columns fails the job. `payload.holdMs` is a dev hook that waits that many milliseconds before reading the file. It must be an integer from 0 to 5000.
 
 `GENERATE_REPORT` counts jobs by status and by type, and lists up to ten failures (`id`, `type`, `error`, `completedAt`), newest finished first. A developer’s report counts only that user’s jobs. An admin’s report counts every job. Optional `payload.from` and `payload.to` are inclusive ISO timestamps on `createdAt`. The report job is left out of its own counts. A range with no rows returns zero status counts, an empty `byType` object, and an empty failure list. A bad date, or a `from` later than `to`, fails the job.
 
@@ -117,9 +119,13 @@ There is one queue, `default`, which is BullMQ's `queueflow-default`. These rout
 
 The worker reads `WORKER_CONCURRENCY` at startup (default 5, maximum 50). That is how many jobs one worker process may run at once. Restart the worker after changing it.
 
+The worker holds a Redis lock for `WORKER_LOCK_DURATION_MS` (default 30000) while a job runs, and renews it halfway through. That is longer than the slowest built-in processor: email and CSV `holdMs` stop at 5000, and the sample files are small local reads. A lock shorter than the work makes BullMQ treat a healthy job as abandoned and run it twice. Every `WORKER_STALLED_INTERVAL_MS` (default 15000) the worker looks for jobs whose lock has expired. The check is two passes, so a dead worker's job is reclaimed about one lock period plus one or two stall checks after the process is gone. BullMQ allows one stall (`maxStalledCount` is 1). A second stall fails the job with `job stalled more than allowable limit`.
+
+If the worker process is killed mid-job, the row stays `active` until that reclaim. The stall check then marks the open attempt `failed` with `Worker stopped before the attempt finished` and sets the job back to `waiting`. The next run appends a new attempt and sets the job `active` again. A graceful shutdown still finishes the active job instead of stalling it.
+
 ## Workers
 
-The worker writes one row to `worker_heartbeats` when it starts, then updates `lastSeenAt` every 10 seconds. Stopping the process leaves the row in place, so it becomes unhealthy instead of disappearing.
+The worker writes one row to `worker_heartbeats` when it starts, then updates `lastSeenAt` every 10 seconds. Stopping the process leaves the row in place, so it becomes unhealthy instead of disappearing. A hard stop during a job (`kill -9`, or `Stop-Process -Force` on Windows) does not run the shutdown handler. Start the worker again and the stalled job is processed again, with the interrupted attempt kept in the attempt list.
 
 `GET /api/workers` returns every row: `id`, `name`, `pid`, `concurrency`, `lastSeenAt`, and `healthy`. `healthy` is true when `lastSeenAt` is within the last 30 seconds. `GET /api/workers/:id` returns one row. An unknown or malformed id is HTTP 404. Any signed-in user can read these routes.
 

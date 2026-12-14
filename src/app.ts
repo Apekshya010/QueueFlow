@@ -61,6 +61,10 @@ async function pingDatabase(): Promise<DependencyStatus> {
 }
 
 async function pingRedis(): Promise<DependencyStatus> {
+  if (redis.status !== "ready") {
+    return "down";
+  }
+
   try {
     const reply = await withTimeout(redis.ping(), HEALTH_TIMEOUT_MS);
     return reply === "PONG" ? "up" : "down";

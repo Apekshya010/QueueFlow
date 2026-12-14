@@ -1,12 +1,13 @@
 import { env } from "../config/env.js";
 import { UnrecoverableError, Worker, type Job } from "bullmq";
 import { disconnectDatabase } from "../config/database.js";
-import { disconnectRedis, redis } from "../config/redis.js";
+import { disconnectRedis, isRedisConnectionError, redis } from "../config/redis.js";
 import {
   isMissingJob,
   markJobActive,
   markJobAttemptEnded,
   markJobCompleted,
+  releaseStalledJob,
 } from "../modules/jobs/job.repository.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { processors } from "../processors/index.js";
@@ -24,6 +25,9 @@ const worker = new Worker<QueueJobData, Prisma.InputJsonObject>(
   {
     connection: redis,
     concurrency: env.WORKER_CONCURRENCY,
+    lockDuration: env.WORKER_LOCK_DURATION_MS,
+    stalledInterval: env.WORKER_STALLED_INTERVAL_MS,
+    maxStalledCount: 1,
   },
 );
 
@@ -89,7 +93,7 @@ worker.on("failed", (job, error) => {
   }
 
   const maxAttempts = job.opts.attempts ?? 1;
-  const terminal = job.attemptsMade >= maxAttempts;
+  const terminal = error.name === "UnrecoverableError" || job.attemptsMade >= maxAttempts;
 
   trackStatusWrite(
     markJobAttemptEnded(id, storedError(error), attemptNumberOf(job), terminal)
@@ -102,8 +106,25 @@ worker.on("failed", (job, error) => {
   );
 });
 
+worker.on("stalled", (jobId) => {
+  const staleBefore = new Date(Date.now() - env.WORKER_LOCK_DURATION_MS + 1000);
+
+  trackStatusWrite(
+    releaseStalledJob(jobId, staleBefore)
+      .then((id) => {
+        if (id) {
+          console.log(`Job ${id} stalled; returning it to waiting`);
+        }
+      })
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : "unknown error";
+        console.error(`Stalled job ${jobId} could not be released: ${message}`);
+      }),
+  );
+});
+
 worker.on("error", (error: Error) => {
-  if (shuttingDown && /connection is closed/i.test(error.message)) {
+  if (isRedisConnectionError(error)) {
     return;
   }
 
@@ -112,7 +133,7 @@ worker.on("error", (error: Error) => {
 
 worker.on("ready", () => {
   console.log(
-    `QueueFlow worker listening on queue ${QUEUE_NAME} with concurrency ${env.WORKER_CONCURRENCY}`,
+    `QueueFlow worker listening on queue ${QUEUE_NAME} with concurrency ${env.WORKER_CONCURRENCY}, lock ${env.WORKER_LOCK_DURATION_MS}ms, stall check every ${env.WORKER_STALLED_INTERVAL_MS}ms`,
   );
 });
 
