@@ -51,6 +51,7 @@ model Job {
   userId       String?      @map("user_id") @db.Uuid
   user         User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
   attempts     JobAttempt[]
+  emailLog     EmailLog?
 
   @@index([userId])
   @@index([status])
@@ -80,4 +81,17 @@ model JobAttempt {
   @@unique([jobId, attemptNumber])
   @@index([jobId])
   @@map("job_attempts")
+}
+
+model EmailLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  jobId     String   @unique @map("job_id") @db.Uuid
+  to        String
+  subject   String
+  body      String
+  result    Json
+  createdAt DateTime @default(now()) @map("created_at")
+  job       Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@map("email_log")
 }

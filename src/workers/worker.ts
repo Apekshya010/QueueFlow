@@ -3,6 +3,7 @@ import { UnrecoverableError, Worker, type Job } from "bullmq";
 import { disconnectDatabase } from "../config/database.js";
 import { disconnectRedis, isRedisConnectionError, redis } from "../config/redis.js";
 import {
+  findCompletedJobResult,
   isMissingJob,
   markJobActive,
   markJobAttemptEnded,
@@ -13,6 +14,7 @@ import type { Prisma } from "../generated/prisma/client.js";
 import { processors } from "../processors/index.js";
 import { QUEUE_NAME, type QueueJobData } from "../queue/queue.constants.js";
 import { saveHeartbeat } from "../modules/workers/worker.repository.js";
+import { logJob, logger } from "../utils/logger.js";
 
 const STORED_ERROR_LIMIT = 4000;
 const HEARTBEAT_MS = 10_000;
@@ -38,18 +40,35 @@ async function processJob(job: Job<QueueJobData>): Promise<Prisma.InputJsonObjec
     throw new UnrecoverableError("Job is missing an id");
   }
 
+  const completedResult = await findCompletedJobResult(id);
+
+  if (completedResult) {
+    logJob({
+      jobId: id,
+      type: jobTypeOf(job),
+      attempt: attemptNumberOf(job),
+      outcome: "already_completed",
+    });
+    return storedResult(completedResult);
+  }
+
   try {
     await markJobActive(id, attemptNumberOf(job));
   } catch (error) {
     if (isMissingJob(error)) {
-      console.error(`Job ${id} was not found in PostgreSQL`);
+      logger.error({ jobId: id, type: jobTypeOf(job) }, `Job ${id} was not found in PostgreSQL`);
       throw new UnrecoverableError(`Job ${id} was not found in PostgreSQL`);
     }
 
     throw error;
   }
 
-  console.log(`Job ${id} active`);
+  logJob({
+    jobId: id,
+    type: jobTypeOf(job),
+    attempt: attemptNumberOf(job),
+    outcome: "active",
+  });
 
   const processor = processors[job.data.type];
 
@@ -64,14 +83,17 @@ worker.on("completed", (job, result) => {
   const id = databaseIdOf(job);
 
   if (!id) {
-    console.error("Completed job is missing an id");
+    logger.error("Completed job is missing an id");
     return;
   }
 
+  const type = jobTypeOf(job);
+  const attempt = attemptNumberOf(job);
+
   trackStatusWrite(
-    markJobCompleted(id, result, attemptNumberOf(job))
+    markJobCompleted(id, result, attempt)
       .then(() => {
-        console.log(`Job ${id} completed`);
+        logJob({ jobId: id, type, attempt, outcome: "completed" });
       })
       .catch((error: unknown) => {
         reportUpdateError(id, error);
@@ -81,24 +103,31 @@ worker.on("completed", (job, result) => {
 
 worker.on("failed", (job, error) => {
   if (!job) {
-    console.error("Failed job is missing");
+    logger.error("Failed job is missing");
     return;
   }
 
   const id = databaseIdOf(job);
 
   if (!id) {
-    console.error("Failed job is missing an id");
+    logger.error("Failed job is missing an id");
     return;
   }
 
   const maxAttempts = job.opts.attempts ?? 1;
   const terminal = error.name === "UnrecoverableError" || job.attemptsMade >= maxAttempts;
+  const type = jobTypeOf(job);
+  const attempt = attemptNumberOf(job);
 
   trackStatusWrite(
-    markJobAttemptEnded(id, storedError(error), attemptNumberOf(job), terminal)
+    markJobAttemptEnded(id, storedError(error), attempt, terminal)
       .then(() => {
-        console.log(`Job ${id} ${terminal ? "failed" : "waiting"}`);
+        logJob({
+          jobId: id,
+          type,
+          attempt,
+          outcome: terminal ? "failed" : "waiting",
+        });
       })
       .catch((updateError: unknown) => {
         reportUpdateError(id, updateError);
@@ -111,14 +140,22 @@ worker.on("stalled", (jobId) => {
 
   trackStatusWrite(
     releaseStalledJob(jobId, staleBefore)
-      .then((id) => {
-        if (id) {
-          console.log(`Job ${id} stalled; returning it to waiting`);
+      .then((released) => {
+        if (released) {
+          logJob(
+            {
+              jobId: released.id,
+              type: released.type,
+              attempt: released.attempt,
+              outcome: "stalled",
+            },
+            { detail: "returning it to waiting" },
+          );
         }
       })
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : "unknown error";
-        console.error(`Stalled job ${jobId} could not be released: ${message}`);
+        logger.error({ jobId }, `Stalled job ${jobId} could not be released: ${message}`);
       }),
   );
 });
@@ -128,11 +165,11 @@ worker.on("error", (error: Error) => {
     return;
   }
 
-  console.error(`Worker error: ${error.message}`);
+  logger.error(`Worker error: ${error.message}`);
 });
 
 worker.on("ready", () => {
-  console.log(
+  logger.info(
     `QueueFlow worker listening on queue ${QUEUE_NAME} with concurrency ${env.WORKER_CONCURRENCY}, lock ${env.WORKER_LOCK_DURATION_MS}ms, stall check every ${env.WORKER_STALLED_INTERVAL_MS}ms`,
   );
 });
@@ -153,7 +190,7 @@ function beat(): void {
     })
     .catch((error: unknown) => {
       const message = error instanceof Error ? error.message : "unknown error";
-      console.error(`Worker heartbeat failed: ${message}`);
+      logger.error(`Worker heartbeat failed: ${message}`);
     });
 }
 
@@ -192,6 +229,14 @@ function storedError(error: unknown): string {
   return error.stack.slice(0, STORED_ERROR_LIMIT);
 }
 
+function jobTypeOf(job: Job<QueueJobData>): string {
+  if (typeof job.data.type === "string" && job.data.type.length > 0) {
+    return job.data.type;
+  }
+
+  return "unknown";
+}
+
 function databaseIdOf(job: Job<QueueJobData>): string | undefined {
   if (typeof job.data.jobId === "string" && job.data.jobId.length > 0) {
     return job.data.jobId;
@@ -214,12 +259,12 @@ function attemptNumberOf(job: Job<QueueJobData>): number {
 
 function reportUpdateError(id: string, error: unknown): void {
   if (isMissingJob(error)) {
-    console.error(`Job ${id} was not found in PostgreSQL`);
+    logger.error({ jobId: id }, `Job ${id} was not found in PostgreSQL`);
     return;
   }
 
   const message = error instanceof Error ? error.message : "unknown error";
-  console.error(`Job ${id} status update failed: ${message}`);
+  logger.error({ jobId: id }, `Job ${id} status update failed: ${message}`);
 }
 
 const pendingStatusWrites = new Set<Promise<void>>();
@@ -232,7 +277,7 @@ function trackStatusWrite(write: Promise<void>): void {
 }
 
 async function shutdown(): Promise<void> {
-  console.log("QueueFlow worker shutting down; waiting for the active job to finish");
+  logger.info("QueueFlow worker shutting down; waiting for the active job to finish");
 
   if (heartbeatTimer) {
     clearInterval(heartbeatTimer);
@@ -253,24 +298,24 @@ async function shutdown(): Promise<void> {
     await disconnectRedis();
   }
 
-  console.log("QueueFlow worker stopped");
+  logger.info("QueueFlow worker stopped");
 }
 
 function handleSignal(signal: NodeJS.Signals): void {
   if (shuttingDown) {
-    console.error(`Received ${signal} again, forcing exit`);
+    logger.error(`Received ${signal} again, forcing exit`);
     process.exit(1);
   }
 
   shuttingDown = true;
-  console.log(`Received ${signal}, shutting down`);
+  logger.info(`Received ${signal}, shutting down`);
 
   shutdown()
     .then(() => {
       process.exit(0);
     })
     .catch((error: unknown) => {
-      console.error(error);
+      logger.error(error instanceof Error ? error.message : "QueueFlow worker shutdown failed");
       process.exit(1);
     });
 }

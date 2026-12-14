@@ -1,0 +1,8 @@
+node_modules
+dist
+src/generated
+portal/node_modules
+portal/dist
+.git
+.env
+*.log

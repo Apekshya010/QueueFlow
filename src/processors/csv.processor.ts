@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Prisma } from "../generated/prisma/client.js";
+import { logger } from "../utils/logger.js";
 
 const DEFAULT_FILE_NAME = "employees.csv";
 const PREVIEW_LIMIT = 5;
@@ -27,7 +28,10 @@ export async function csvProcessingProcessor(
     return record;
   });
 
-  console.log(`CSV_PROCESSING job ${jobId} read ${fileName} (${table.rows.length} rows)`);
+  logger.info(
+    { jobId, type: "CSV_PROCESSING", rowCount: table.rows.length },
+    `CSV_PROCESSING job ${jobId} read ${table.rows.length} rows`,
+  );
 
   return {
     rowCount: table.rows.length,

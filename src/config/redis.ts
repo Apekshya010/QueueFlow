@@ -1,4 +1,5 @@
 import { Redis } from "ioredis";
+import { logger } from "../utils/logger.js";
 import { env } from "./env.js";
 
 const RETRY_DELAY_STEP_MS = 200;
@@ -33,7 +34,7 @@ redis.on("ready", () => {
   }
 
   redisDown = false;
-  console.log("Redis connection restored");
+  logger.info("Redis connection restored");
 });
 
 export function isRedisConnectionError(error: Error): boolean {
@@ -77,5 +78,5 @@ function logRedisOutage(): void {
 
   redisDown = true;
   outageLoggedAt = now;
-  console.error("Redis unavailable; retrying");
+  logger.error("Redis unavailable; retrying");
 }

@@ -1,3 +1,15 @@
+x-app-env: &app-env
+  DATABASE_URL: postgresql://postgres:postgres@postgres:5432/queueflow
+  REDIS_URL: redis://redis:6379
+  PORT: "3000"
+  NODE_ENV: production
+  JWT_SECRET: local-dev-jwt-secret-change-me
+  SEED_ADMIN_EMAIL: admin@queueflow.local
+  SEED_ADMIN_PASSWORD: change-me-admin
+  WORKER_CONCURRENCY: "5"
+  WORKER_LOCK_DURATION_MS: "30000"
+  WORKER_STALLED_INTERVAL_MS: "15000"
+
 services:
   postgres:
     image: postgres:16
@@ -26,6 +38,45 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  api:
+    build: .
+    environment:
+      <<: *app-env
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/ready').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+    restart: unless-stopped
+
+  worker:
+    build: .
+    command: ["node", "dist/entrypoint.js", "worker"]
+    environment:
+      <<: *app-env
+    depends_on:
+      api:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   postgres_data:

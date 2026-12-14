@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { disconnectDatabase, prisma } from "../src/config/database.js";
-import { hashPassword } from "../src/modules/auth/auth.service.js";
+import { disconnectDatabase, prisma } from "./config/database.js";
+import { hashPassword } from "./modules/auth/auth.service.js";
 
 const seedEnvSchema = z.object({
   SEED_ADMIN_EMAIL: z.email(),
@@ -48,6 +48,9 @@ async function main(): Promise<void> {
 
 main()
   .then(() => disconnectDatabase())
+  .then(() => {
+    process.exit(0);
+  })
   .catch((error: unknown) => {
     console.error(error);
     disconnectDatabase()

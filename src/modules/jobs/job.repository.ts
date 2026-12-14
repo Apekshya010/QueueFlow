@@ -112,6 +112,15 @@ export function markJobCompleted(
   const completedAt = new Date();
 
   return prisma.$transaction(async (tx) => {
+    const current = await tx.job.findUnique({
+      where: { id },
+      select: { status: true },
+    });
+
+    if (current?.status === "COMPLETED") {
+      return tx.job.findUniqueOrThrow({ where: { id } });
+    }
+
     const job = await tx.job.update({
       where: { id },
       data: {
@@ -123,12 +132,10 @@ export function markJobCompleted(
       },
     });
 
-    await tx.jobAttempt.update({
+    await tx.jobAttempt.updateMany({
       where: {
-        jobId_attemptNumber: {
-          jobId: id,
-          attemptNumber,
-        },
+        jobId: id,
+        attemptNumber,
       },
       data: {
         status: "COMPLETED",
@@ -139,6 +146,23 @@ export function markJobCompleted(
 
     return job;
   });
+}
+
+export async function findCompletedJobResult(id: string): Promise<Prisma.InputJsonObject | null> {
+  const job = await prisma.job.findUnique({
+    where: { id },
+    select: { status: true, result: true },
+  });
+
+  if (!job || job.status !== "COMPLETED") {
+    return null;
+  }
+
+  if (typeof job.result !== "object" || job.result === null || Array.isArray(job.result)) {
+    return { message: "Job already completed" };
+  }
+
+  return job.result;
 }
 
 export function markJobAttemptEnded(
@@ -209,16 +233,35 @@ export function markJobAttemptEnded(
   });
 }
 
-export async function releaseStalledJob(bullJobId: string, staleBefore: Date): Promise<string | null> {
+export type ReleasedStall = {
+  id: string;
+  type: string;
+  attempt: number;
+};
+
+export async function releaseStalledJob(
+  bullJobId: string,
+  staleBefore: Date,
+): Promise<ReleasedStall | null> {
   return prisma.$transaction(async (tx) => {
     const job = await tx.job.findFirst({
       where: { bullJobId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, type: true },
     });
 
     if (!job || job.status === "COMPLETED" || job.status === "FAILED") {
       return null;
     }
+
+    const activeAttempt = await tx.jobAttempt.findFirst({
+      where: {
+        jobId: job.id,
+        status: "ACTIVE",
+        startedAt: { lte: staleBefore },
+      },
+      orderBy: { attemptNumber: "desc" },
+      select: { attemptNumber: true },
+    });
 
     const closed = await tx.jobAttempt.updateMany({
       where: {
@@ -254,7 +297,11 @@ export async function releaseStalledJob(bullJobId: string, staleBefore: Date): P
       });
     }
 
-    return job.id;
+    return {
+      id: job.id,
+      type: job.type,
+      attempt: activeAttempt?.attemptNumber ?? 1,
+    };
   });
 }
 

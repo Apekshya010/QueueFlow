@@ -1,5 +1,6 @@
 import type { Prisma } from "../generated/prisma/client.js";
 import { findJobOwner, summarizeJobs } from "../modules/jobs/job.repository.js";
+import { logger } from "../utils/logger.js";
 
 const UNASSIGNED_OWNER = "00000000-0000-0000-0000-000000000000";
 
@@ -23,7 +24,10 @@ export async function generateReportProcessor(
     report.byStatus.COMPLETED +
     report.byStatus.FAILED;
 
-  console.log(`GENERATE_REPORT job ${jobId} counted ${counted} jobs`);
+  logger.info(
+    { jobId, type: "GENERATE_REPORT", counted },
+    `GENERATE_REPORT job ${jobId} counted ${counted} jobs`,
+  );
 
   return {
     byStatus: {

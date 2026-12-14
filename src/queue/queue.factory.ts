@@ -1,5 +1,6 @@
 import { Queue, type Job } from "bullmq";
 import { isRedisConnectionError, redis } from "../config/redis.js";
+import { logger } from "../utils/logger.js";
 import { defaultJobOptions, QUEUE_NAME, type QueueJobData } from "./queue.constants.js";
 
 const REDIS_PING_TIMEOUT_MS = 1000;
@@ -19,7 +20,7 @@ export function getQueue(): Queue {
         return;
       }
 
-      console.error(`Queue ${QUEUE_NAME} error: ${error.message}`);
+      logger.error(`Queue ${QUEUE_NAME} error: ${error.message}`);
     });
   }
 
