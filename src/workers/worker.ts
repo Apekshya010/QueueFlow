@@ -16,6 +16,7 @@ import { saveHeartbeat } from "../modules/workers/worker.repository.js";
 const STORED_ERROR_LIMIT = 4000;
 const HEARTBEAT_MS = 10_000;
 const WORKER_NAME = "queueflow-worker";
+let shuttingDown = false;
 
 const worker = new Worker<QueueJobData, Prisma.InputJsonObject>(
   QUEUE_NAME,
@@ -63,13 +64,15 @@ worker.on("completed", (job, result) => {
     return;
   }
 
-  markJobCompleted(id, result, attemptNumberOf(job))
-    .then(() => {
-      console.log(`Job ${id} completed`);
-    })
-    .catch((error: unknown) => {
-      reportUpdateError(id, error);
-    });
+  trackStatusWrite(
+    markJobCompleted(id, result, attemptNumberOf(job))
+      .then(() => {
+        console.log(`Job ${id} completed`);
+      })
+      .catch((error: unknown) => {
+        reportUpdateError(id, error);
+      }),
+  );
 });
 
 worker.on("failed", (job, error) => {
@@ -88,16 +91,22 @@ worker.on("failed", (job, error) => {
   const maxAttempts = job.opts.attempts ?? 1;
   const terminal = job.attemptsMade >= maxAttempts;
 
-  markJobAttemptEnded(id, storedError(error), attemptNumberOf(job), terminal)
-    .then(() => {
-      console.log(`Job ${id} ${terminal ? "failed" : "waiting"}`);
-    })
-    .catch((updateError: unknown) => {
-      reportUpdateError(id, updateError);
-    });
+  trackStatusWrite(
+    markJobAttemptEnded(id, storedError(error), attemptNumberOf(job), terminal)
+      .then(() => {
+        console.log(`Job ${id} ${terminal ? "failed" : "waiting"}`);
+      })
+      .catch((updateError: unknown) => {
+        reportUpdateError(id, updateError);
+      }),
+  );
 });
 
 worker.on("error", (error: Error) => {
+  if (shuttingDown && /connection is closed/i.test(error.message)) {
+    return;
+  }
+
   console.error(`Worker error: ${error.message}`);
 });
 
@@ -109,9 +118,10 @@ worker.on("ready", () => {
 
 let heartbeatId: string | null = null;
 let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+let heartbeatWrite: Promise<void> | undefined;
 
 function beat(): void {
-  saveHeartbeat({
+  heartbeatWrite = saveHeartbeat({
     id: heartbeatId,
     name: WORKER_NAME,
     pid: process.pid,
@@ -191,25 +201,49 @@ function reportUpdateError(id: string, error: unknown): void {
   console.error(`Job ${id} status update failed: ${message}`);
 }
 
-let shuttingDown = false;
+const pendingStatusWrites = new Set<Promise<void>>();
+
+function trackStatusWrite(write: Promise<void>): void {
+  pendingStatusWrites.add(write);
+  void write.finally(() => {
+    pendingStatusWrites.delete(write);
+  });
+}
 
 async function shutdown(): Promise<void> {
-  if (shuttingDown) {
-    return;
-  }
-
-  shuttingDown = true;
+  console.log("QueueFlow worker shutting down; waiting for the active job to finish");
 
   if (heartbeatTimer) {
     clearInterval(heartbeatTimer);
+    heartbeatTimer = undefined;
   }
 
-  await worker.close();
-  await disconnectDatabase();
-  await disconnectRedis();
+  const heartbeat = heartbeatWrite;
+
+  try {
+    await worker.close();
+    await Promise.allSettled([...pendingStatusWrites]);
+
+    if (heartbeat) {
+      await heartbeat;
+    }
+  } finally {
+    await disconnectDatabase();
+    await disconnectRedis();
+  }
+
+  console.log("QueueFlow worker stopped");
 }
 
-process.once("SIGINT", () => {
+function handleSignal(signal: NodeJS.Signals): void {
+  if (shuttingDown) {
+    console.error(`Received ${signal} again, forcing exit`);
+    process.exit(1);
+  }
+
+  shuttingDown = true;
+  console.log(`Received ${signal}, shutting down`);
+
   shutdown()
     .then(() => {
       process.exit(0);
@@ -218,15 +252,12 @@ process.once("SIGINT", () => {
       console.error(error);
       process.exit(1);
     });
+}
+
+process.on("SIGINT", () => {
+  handleSignal("SIGINT");
 });
 
-process.once("SIGTERM", () => {
-  shutdown()
-    .then(() => {
-      process.exit(0);
-    })
-    .catch((error: unknown) => {
-      console.error(error);
-      process.exit(1);
-    });
+process.on("SIGTERM", () => {
+  handleSignal("SIGTERM");
 });

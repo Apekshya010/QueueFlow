@@ -10,9 +10,17 @@ redis.on("error", (error: Error) => {
 });
 
 export async function disconnectRedis(): Promise<void> {
-  if (redis.status === "end") {
+  if (redis.status === "end" || redis.status === "close") {
     return;
   }
 
-  await redis.quit();
+  try {
+    await redis.quit();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+
+    if (!/connection is closed/i.test(message)) {
+      throw error;
+    }
+  }
 }
