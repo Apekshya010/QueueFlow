@@ -7,13 +7,29 @@ Background job platform. The API, PostgreSQL, and Redis come up together. BullMQ
 - Node.js 22
 - Docker Desktop, with the engine running
 
-## Run locally
+## Run
 
 From the project root:
 
 ```powershell
+docker compose up --build
+```
+
+That builds one image and starts Postgres, Redis, the API, and the worker. The API applies migrations and seeds the admin before it listens. The worker starts after `GET /ready` is healthy. The same image serves the built portal, so open http://127.0.0.1:3000.
+
+Log in as `admin@queueflow.local` / `change-me-admin`. Submit one job of each type: `SEND_EMAIL`, `CSV_PROCESSING`, `GENERATE_REPORT`, and `DATA_PROCESSING`. Each row reaches `completed`.
+
+`docker compose restart worker` stops the worker with SIGTERM. The active job finishes during shutdown, or a later worker reclaims it, and that job still reaches `completed`.
+
+A refresh keeps the session. Log out returns to the login page. The Users link is shown only for an admin.
+
+## Develop on the host
+
+The Compose API publishes port 3000. Stop it before running the API on the host.
+
+```powershell
 Copy-Item .env.example .env
-docker compose up -d
+docker compose up -d postgres redis
 npm install
 npx prisma generate
 npx prisma migrate dev
@@ -26,7 +42,7 @@ In a second terminal, start the worker. It picks up queued jobs and writes their
 npm run worker
 ```
 
-In a third terminal, start the portal. It is a separate React app in `portal/` and does not use port 3000. Vite serves it on port 5173 and proxies `/api` to the API.
+In a third terminal, start the portal dev server. Vite serves it on port 5173 and proxies `/api` to the API.
 
 ```powershell
 cd portal
@@ -34,9 +50,9 @@ npm install
 npm run dev
 ```
 
-Open http://127.0.0.1:5173. Register or log in. A refresh keeps the session. Log out returns to the login page. The Users link is shown only for an admin.
+Open http://127.0.0.1:5173.
 
-`npx prisma generate` is required because the Prisma Client is not committed. `migrate dev` applies the tables in PostgreSQL.
+`npx prisma generate` is required because the Prisma Client is not committed. `migrate dev` applies the tables in PostgreSQL. `npm run seed` creates the same admin Compose seeds on startup.
 
 ## Check
 
@@ -44,9 +60,16 @@ With the API running:
 
 ```powershell
 curl.exe http://127.0.0.1:3000/health
+curl.exe http://127.0.0.1:3000/ready
 ```
 
-Phase 1 is done when the response is HTTP 200 and both dependencies are up:
+`GET /health` is the liveness probe. It returns HTTP 200 while the process can respond:
+
+```json
+{"success":true,"data":{"status":"ok"}}
+```
+
+`GET /ready` checks Postgres and Redis. It returns HTTP 200 when both are up:
 
 ```json
 {"success":true,"data":{"status":"ok","database":"up","redis":"up"}}
@@ -54,7 +77,7 @@ Phase 1 is done when the response is HTTP 200 and both dependencies are up:
 
 The API listens on port 3000. PostgreSQL is on port 5432 and Redis is on port 6379, both from Docker Compose.
 
-If Redis stops, the API and the worker stay up. `GET /health` returns HTTP 503 with `redis` set to `down`. The client retries with the delay capped at 2 seconds, and logs `Redis unavailable; retrying` at most once every 5 seconds. When Redis is back, the log says `Redis connection restored`, health returns HTTP 200, and the worker picks up waiting jobs. A Redis error does not stop either process.
+If Redis stops, the API and the worker stay up. `GET /health` stays HTTP 200. `GET /ready` returns HTTP 503 with `redis` set to `down`. The client retries with the delay capped at 2 seconds, and logs `Redis unavailable; retrying` at most once every 5 seconds. When Redis is back, the log says `Redis connection restored`, `/ready` returns HTTP 200, and the worker picks up waiting jobs. A Redis error does not stop either process.
 
 ## Logs
 

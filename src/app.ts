@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import express from "express";
 import { prisma } from "./config/database.js";
 import { redis } from "./config/redis.js";
@@ -20,17 +22,26 @@ export function createApp(): express.Express {
   app.use(requestLogger);
   app.use(express.json());
 
-  app.get("/health", async (_req, res) => {
+  app.get("/health", (_req, res) => {
+    res.status(200).json({
+      success: true,
+      data: {
+        status: "ok",
+      },
+    });
+  });
+
+  app.get("/ready", async (_req, res) => {
     const [database, redisStatus] = await Promise.all([
       pingDatabase(),
       pingRedis(),
     ]);
-    const healthy = database === "up" && redisStatus === "up";
+    const ready = database === "up" && redisStatus === "up";
 
-    res.status(healthy ? 200 : 503).json({
-      success: healthy,
+    res.status(ready ? 200 : 503).json({
+      success: ready,
       data: {
-        status: healthy ? "ok" : "error",
+        status: ready ? "ok" : "error",
         database,
         redis: redisStatus,
       },
@@ -44,6 +55,8 @@ export function createApp(): express.Express {
   app.use("/api/users", userRouter);
   app.use("/api/workers", workerRouter);
 
+  servePortal(app);
+
   app.use((_req, _res, next) => {
     next(new HttpError(404, "Not found"));
   });
@@ -51,6 +64,40 @@ export function createApp(): express.Express {
   app.use(errorMiddleware);
 
   return app;
+}
+
+function servePortal(app: express.Express): void {
+  const portalDist = path.resolve(process.cwd(), "portal", "dist");
+
+  if (!existsSync(portalDist)) {
+    return;
+  }
+
+  const indexFile = path.join(portalDist, "index.html");
+  app.use(express.static(portalDist));
+  app.use((req, res, next) => {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      next();
+      return;
+    }
+
+    if (
+      req.path === "/health" ||
+      req.path === "/ready" ||
+      req.path === "/api" ||
+      req.path.startsWith("/api/") ||
+      path.extname(req.path).length > 0
+    ) {
+      next();
+      return;
+    }
+
+    res.sendFile(indexFile, (error) => {
+      if (error) {
+        next(error);
+      }
+    });
+  });
 }
 
 async function pingDatabase(): Promise<DependencyStatus> {
