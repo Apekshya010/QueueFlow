@@ -11,6 +11,12 @@ import {
   type JobTypeName,
 } from "../job-types.js";
 import { StatusBadge } from "../status.js";
+import { Banner } from "../ui/banner.js";
+import { Button } from "../ui/button.js";
+import { EmptyState, LoadingState } from "../ui/empty.js";
+import { Field, Select, TextArea, TextInput } from "../ui/field.js";
+import { PageHeader } from "../ui/page-header.js";
+import { Panel } from "../ui/panel.js";
 
 const PAGE_SIZE = 20;
 
@@ -86,125 +92,135 @@ export function Jobs() {
   const pageCount = list ? Math.max(1, Math.ceil(list.total / list.pageSize)) : 1;
 
   return (
-    <section>
-      <div className="flex items-end justify-between gap-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Jobs</h1>
-      </div>
+    <section className="grid gap-6">
+      <PageHeader
+        title="Jobs"
+        description="Submit work, then filter and inspect each job as the worker runs it."
+      />
       <SubmitJob />
-      <form key={`${id}|${status}|${type}`} className="mt-6 flex flex-wrap items-end gap-3" onSubmit={applyFilters}>
-        <label className="grid gap-1 text-sm">
-          <span className="text-zinc-600">Job id</span>
-          <input
-            name="id"
-            defaultValue={id}
-            className="w-64 rounded-md border border-zinc-300 px-3 py-2"
-            placeholder="Search by id"
-          />
-        </label>
-        <label className="grid gap-1 text-sm">
-          <span className="text-zinc-600">Status</span>
-          <select name="status" defaultValue={status} className="rounded-md border border-zinc-300 px-3 py-2">
-            <option value="">Any</option>
-            {JOB_STATUSES.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="grid gap-1 text-sm">
-          <span className="text-zinc-600">Type</span>
-          <select name="type" defaultValue={type} className="rounded-md border border-zinc-300 px-3 py-2">
-            <option value="">Any</option>
-            {JOB_TYPES.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="submit" className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm">
-          Apply
-        </button>
-      </form>
-      {error ? <p className="mt-4 text-sm text-red-700">{error}</p> : null}
-      <div className="mt-4 overflow-x-auto rounded-lg border border-zinc-200 bg-white">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-zinc-200 text-zinc-500">
-            <tr>
-              <th className="px-3 py-2 font-medium">Id</th>
-              <th className="px-3 py-2 font-medium">Type</th>
-              {showOwner ? <th className="px-3 py-2 font-medium">Created by</th> : null}
-              <th className="px-3 py-2 font-medium">Status</th>
-              <th className="px-3 py-2 font-medium">Attempts</th>
-              <th className="px-3 py-2 font-medium">Created</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list?.items.map((job) => (
-              <tr key={job.id} className="border-b border-zinc-100 last:border-0">
-                <td className="px-3 py-2">
-                  <Link className="font-mono text-zinc-900 underline" to={`/jobs/${job.id}`}>
-                    {job.id.slice(0, 8)}
-                  </Link>
-                </td>
-                <td className="px-3 py-2">{job.type}</td>
-                {showOwner ? (
-                  <td className="px-3 py-2">
-                    {job.createdBy ? (
-                      <span>
-                        {job.createdBy.name}
-                        <span className="block text-zinc-500">{job.createdBy.email}</span>
-                      </span>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                ) : null}
-                <td className="px-3 py-2">
-                  <StatusBadge status={job.status} />
-                </td>
-                <td className="px-3 py-2">
-                  {job.attemptsMade}/{job.maxAttempts}
-                </td>
-                <td className="px-3 py-2 text-zinc-600">{formatWhen(job.createdAt)}</td>
-              </tr>
-            ))}
-            {list && list.items.length === 0 ? (
+      <Panel>
+        <form
+          key={`${id}|${status}|${type}`}
+          className="flex flex-wrap items-end gap-3 border-b border-line p-4"
+          onSubmit={applyFilters}
+        >
+          <Field label="Job id" htmlFor="job-id-filter">
+            <TextInput
+              id="job-id-filter"
+              name="id"
+              defaultValue={id}
+              className="w-64"
+              placeholder="Search by id"
+            />
+          </Field>
+          <Field label="Status" htmlFor="job-status-filter">
+            <Select id="job-status-filter" name="status" defaultValue={status} className="w-40">
+              <option value="">Any</option>
+              {JOB_STATUSES.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Type" htmlFor="job-type-filter">
+            <Select id="job-type-filter" name="type" defaultValue={type} className="w-52">
+              <option value="">Any</option>
+              {JOB_TYPES.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Button type="submit" variant="secondary">
+            Apply
+          </Button>
+        </form>
+        {error ? (
+          <div className="p-4">
+            <Banner>{error}</Banner>
+          </div>
+        ) : null}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-line bg-canvas/70 text-xs tracking-wide text-muted uppercase">
               <tr>
-                <td className="px-3 py-6 text-zinc-500" colSpan={showOwner ? 6 : 5}>
-                  No jobs match these filters.
-                </td>
+                <th className="px-4 py-2.5 font-medium">Id</th>
+                <th className="px-4 py-2.5 font-medium">Type</th>
+                {showOwner ? <th className="px-4 py-2.5 font-medium">Created by</th> : null}
+                <th className="px-4 py-2.5 font-medium">Status</th>
+                <th className="px-4 py-2.5 font-medium">Attempts</th>
+                <th className="px-4 py-2.5 font-medium">Created</th>
               </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
-      {list ? (
-        <div className="mt-3 flex items-center gap-3 text-sm text-zinc-600">
-          <span>
-            Page {list.page} of {pageCount} · {list.total} jobs
-          </span>
-          <button
-            type="button"
-            className="rounded border border-zinc-300 px-2 py-1 disabled:opacity-40"
-            disabled={page <= 1}
-            onClick={() => setPage(params, page - 1, setParams)}
-          >
-            Previous
-          </button>
-          <button
-            type="button"
-            className="rounded border border-zinc-300 px-2 py-1 disabled:opacity-40"
-            disabled={page >= pageCount}
-            onClick={() => setPage(params, page + 1, setParams)}
-          >
-            Next
-          </button>
+            </thead>
+            <tbody>
+              {list?.items.map((job) => (
+                <tr key={job.id} className="border-b border-line last:border-0 hover:bg-accent-soft/50">
+                  <td className="px-4 py-2.5">
+                    <Link
+                      className="font-mono text-sm font-medium text-accent hover:text-accent-hover"
+                      to={`/jobs/${job.id}`}
+                    >
+                      {job.id.slice(0, 8)}
+                    </Link>
+                  </td>
+                  <td className="px-4 py-2.5 font-medium text-ink">{job.type}</td>
+                  {showOwner ? (
+                    <td className="px-4 py-2.5">
+                      {job.createdBy ? (
+                        <span>
+                          <span className="block text-ink">{job.createdBy.name}</span>
+                          <span className="block text-xs text-muted">{job.createdBy.email}</span>
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                  ) : null}
+                  <td className="px-4 py-2.5">
+                    <StatusBadge status={job.status} />
+                  </td>
+                  <td className="px-4 py-2.5 tabular-nums text-muted">
+                    {job.attemptsMade}/{job.maxAttempts}
+                  </td>
+                  <td className="px-4 py-2.5 text-muted">{formatWhen(job.createdAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {list && list.items.length === 0 ? (
+            <EmptyState title="No jobs match these filters." detail="Clear a filter or submit a new job." />
+          ) : null}
         </div>
-      ) : error ? null : (
-        <p className="mt-4 text-sm text-zinc-500">Loading jobs</p>
-      )}
+        {list ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-sm text-muted">
+            <span>
+              Page {list.page} of {pageCount} · {list.total} jobs
+            </span>
+            <div className="flex gap-2">
+              <Button
+                variant="secondary"
+                disabled={page <= 1}
+                onClick={() => setPage(params, page - 1, setParams)}
+              >
+                Previous
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={page >= pageCount}
+                onClick={() => setPage(params, page + 1, setParams)}
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+        ) : error ? null : (
+          <div className="p-4">
+            <LoadingState label="Loading jobs" />
+          </div>
+        )}
+      </Panel>
     </section>
   );
 }
@@ -296,46 +312,45 @@ function SubmitJob() {
   }
 
   return (
-    <form className="mt-6 grid gap-3 rounded-lg border border-zinc-200 bg-white p-4" onSubmit={onSubmit}>
-      <h2 className="text-sm font-semibold">Submit a job</h2>
-      <div className="flex flex-wrap gap-3">
-        <label className="grid gap-1 text-sm">
-          <span className="text-zinc-600">Type</span>
-          <select
-            className="rounded-md border border-zinc-300 px-3 py-2"
-            value={type}
-            onChange={(event) => onType(event.target.value as JobTypeName)}
-          >
-            {JOB_TYPES.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-        </label>
-        <NumberField label="Attempts" value={attempts} onChange={setAttempts} placeholder="3" />
-        <NumberField label="Priority" value={priority} onChange={setPriority} placeholder="none" />
-        <NumberField label="Delay (ms)" value={delay} onChange={setDelay} placeholder="0" />
-      </div>
-      <label className="grid gap-1 text-sm">
-        <span className="text-zinc-600">Payload</span>
-        <textarea
-          required
-          rows={6}
-          value={payload}
-          className="rounded-md border border-zinc-300 px-3 py-2 font-mono text-xs"
-          onChange={(event) => setPayload(event.target.value)}
-        />
-      </label>
-      {error ? <p className="text-sm text-red-700">{error}</p> : null}
-      <button
-        type="submit"
-        disabled={pending}
-        className="w-fit rounded-md bg-zinc-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
-      >
-        {pending ? "Submitting" : "Submit"}
-      </button>
-    </form>
+    <Panel className="p-4">
+      <form className="grid gap-4" onSubmit={onSubmit}>
+        <div>
+          <h2 className="text-sm font-semibold">Submit a job</h2>
+          <p className="mt-1 text-sm text-muted">The API accepts the job immediately. The worker runs it next.</p>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <Field label="Type">
+            <Select
+              className="w-52"
+              value={type}
+              onChange={(event) => onType(event.target.value as JobTypeName)}
+            >
+              {JOB_TYPES.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <NumberField label="Attempts" value={attempts} onChange={setAttempts} placeholder="3" />
+          <NumberField label="Priority" value={priority} onChange={setPriority} placeholder="none" />
+          <NumberField label="Delay (ms)" value={delay} onChange={setDelay} placeholder="0" />
+        </div>
+        <Field label="Payload">
+          <TextArea
+            required
+            rows={6}
+            value={payload}
+            className="w-full"
+            onChange={(event) => setPayload(event.target.value)}
+          />
+        </Field>
+        {error ? <Banner>{error}</Banner> : null}
+        <Button type="submit" disabled={pending} className="w-fit">
+          {pending ? "Submitting" : "Submit"}
+        </Button>
+      </form>
+    </Panel>
   );
 }
 
@@ -351,16 +366,15 @@ function NumberField({
   placeholder: string;
 }) {
   return (
-    <label className="grid gap-1 text-sm">
-      <span className="text-zinc-600">{label}</span>
-      <input
+    <Field label={label}>
+      <TextInput
         value={value}
         inputMode="numeric"
         placeholder={placeholder}
-        className="w-28 rounded-md border border-zinc-300 px-3 py-2"
+        className="w-28"
         onChange={(event) => onChange(event.target.value)}
       />
-    </label>
+    </Field>
   );
 }
 

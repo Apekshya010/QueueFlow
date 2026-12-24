@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import { ApiError, api } from "../api.js";
 import { useAuth } from "../auth.js";
+import { StatusBadge } from "../status.js";
+import { Banner } from "../ui/banner.js";
+import { Button } from "../ui/button.js";
+import { LoadingState } from "../ui/empty.js";
+import { Kpi } from "../ui/kpi.js";
+import { PageHeader } from "../ui/page-header.js";
+import { Panel } from "../ui/panel.js";
 
 type QueueInfo = {
   id: string;
@@ -17,11 +24,11 @@ type QueueStats = {
 };
 
 const labels = [
-  ["waiting", "Waiting"],
-  ["active", "Active"],
-  ["delayed", "Delayed"],
-  ["completed", "Completed"],
-  ["failed", "Failed"],
+  ["waiting", "Waiting", "neutral"],
+  ["active", "Active", "accent"],
+  ["delayed", "Delayed", "warning"],
+  ["completed", "Completed", "success"],
+  ["failed", "Failed", "danger"],
 ] as const;
 
 export function Queues() {
@@ -77,42 +84,39 @@ export function Queues() {
   }
 
   return (
-    <section>
-      <h1 className="text-2xl font-semibold tracking-tight">Queues</h1>
-      {error ? <p className="mt-4 text-sm text-red-700">{error}</p> : null}
+    <section className="grid gap-6">
+      <PageHeader
+        title="Queues"
+        description="Live counts come from Redis. Pause stops workers from taking new jobs."
+      />
+      {error ? <Banner>{error}</Banner> : null}
       {queue && stats ? (
-        <div className="mt-6 grid gap-4">
-          <div className="rounded-lg border border-zinc-200 bg-white px-4 py-3">
-            <div className="flex items-center justify-between gap-3">
+        <>
+          <Panel className="p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="font-medium">{queue.name}</p>
-                <p className="text-sm text-zinc-500">{queue.paused ? "Paused" : "Running"}</p>
+                <p className="text-sm font-semibold">{queue.name}</p>
+                <div className="mt-2">
+                  <StatusBadge status={queue.paused ? "paused" : "running"} />
+                </div>
               </div>
               {admin ? (
-                <button
-                  type="button"
-                  disabled={pending}
-                  className="rounded-md bg-zinc-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
-                  onClick={() => setPaused(!queue.paused)}
-                >
+                <Button disabled={pending} onClick={() => setPaused(!queue.paused)}>
                   {pending ? "Saving" : queue.paused ? "Resume" : "Pause"}
-                </button>
+                </Button>
               ) : (
-                <p className="text-sm text-zinc-500">Only an admin can pause this queue.</p>
+                <p className="text-sm text-muted">Only an admin can pause this queue.</p>
               )}
             </div>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-3">
-            {labels.map(([key, label]) => (
-              <div key={key} className="rounded-lg border border-zinc-200 bg-white px-4 py-3">
-                <p className="text-2xl font-semibold">{stats[key]}</p>
-                <p className="text-sm text-zinc-500">{label}</p>
-              </div>
+          </Panel>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            {labels.map(([key, label, tone]) => (
+              <Kpi key={key} label={label} value={stats[key]} tone={tone} />
             ))}
           </div>
-        </div>
+        </>
       ) : error ? null : (
-        <p className="mt-4 text-sm text-zinc-500">Loading queue</p>
+        <LoadingState label="Loading queue" />
       )}
     </section>
   );

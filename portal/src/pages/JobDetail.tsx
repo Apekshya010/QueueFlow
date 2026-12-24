@@ -3,6 +3,11 @@ import { Link, useParams } from "react-router-dom";
 import { ApiError, api } from "../api.js";
 import { formatValue, formatWhen, type JobAttempt, type JobDetail } from "../job-types.js";
 import { StatusBadge } from "../status.js";
+import { Banner } from "../ui/banner.js";
+import { Button } from "../ui/button.js";
+import { EmptyState, LoadingState } from "../ui/empty.js";
+import { PageHeader } from "../ui/page-header.js";
+import { Panel } from "../ui/panel.js";
 
 const LIVE_STATUSES = new Set(["waiting", "delayed", "active"]);
 
@@ -63,9 +68,10 @@ export function JobDetailPage() {
     setRetrying(true);
     setError("");
 
-    api(`/api/jobs/${id}/retry`, { method: "POST" }).then(() => {
-      setWatch((value) => value + 1);
-    })
+    api(`/api/jobs/${id}/retry`, { method: "POST" })
+      .then(() => {
+        setWatch((value) => value + 1);
+      })
       .catch((caught: unknown) => {
         setError(caught instanceof ApiError ? caught.message : "Could not retry this job.");
       })
@@ -75,62 +81,84 @@ export function JobDetailPage() {
   }
 
   return (
-    <section className="max-w-3xl">
-      <Link className="text-sm text-zinc-600 underline" to="/jobs">
-        Jobs
-      </Link>
-      <div className="mt-3 flex items-center gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Job</h1>
-        {job ? <StatusBadge status={job.status} /> : null}
-      </div>
-      {error ? <p className="mt-4 text-sm text-red-700">{error}</p> : null}
-      {loading && !job ? <p className="mt-4 text-sm text-zinc-500">Loading job</p> : null}
-      {job ? (
-        <div className="mt-6 grid gap-6">
-          <dl className="grid gap-2 text-sm">
-            <Row label="Id" value={job.id} />
-            <Row label="Type" value={job.type} />
-            {job.createdBy !== undefined ? (
-              <Row
-                label="Created by"
-                value={job.createdBy ? `${job.createdBy.name} (${job.createdBy.email})` : "—"}
-              />
-            ) : null}
-            <Row label="Attempts" value={`${job.attemptsMade}/${job.maxAttempts}`} />
-            <Row label="Created" value={formatWhen(job.createdAt)} />
-            <Row label="Started" value={formatWhen(job.startedAt)} />
-            <Row label="Completed" value={formatWhen(job.completedAt)} />
-          </dl>
-          <button
-            type="button"
-            disabled={job.status !== "failed" || retrying}
-            className="w-fit rounded-md bg-zinc-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-40"
-            onClick={retry}
-          >
-            {retrying ? "Retrying" : "Retry"}
-          </button>
-          <Block title="Payload" text={formatValue(job.payload)} />
-          <Block title="Result" text={formatValue(job.result)} />
-          <Block title="Error" text={job.error && job.error.length > 0 ? job.error : "—"} />
-          <div>
-            <h2 className="text-sm font-semibold">Attempts</h2>
-            {attempts.length === 0 ? <p className="mt-2 text-sm text-zinc-500">No attempts yet.</p> : null}
-            <ol className="mt-3 grid gap-3">
-              {attempts.map((attempt) => (
-                <li key={attempt.id} className="rounded-lg border border-zinc-200 bg-white px-4 py-3 text-sm">
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium">Attempt {attempt.attemptNumber}</span>
-                    <StatusBadge status={attempt.status} />
-                  </div>
-                  <p className="mt-2 text-zinc-600">
-                    {formatWhen(attempt.startedAt)} to {formatWhen(attempt.completedAt)}
-                  </p>
-                  {attempt.error ? <pre className="mt-2 whitespace-pre-wrap text-xs text-red-800">{attempt.error}</pre> : null}
-                </li>
-              ))}
-            </ol>
-          </div>
+    <section className="grid max-w-4xl gap-6">
+      <div>
+        <Link className="text-sm font-medium text-accent hover:text-accent-hover" to="/jobs">
+          Back to jobs
+        </Link>
+        <div className="mt-3">
+          <PageHeader
+            title="Job"
+            description={job ? job.id : "Payload, result, and execution attempts."}
+            actions={
+              job ? (
+                <>
+                  <StatusBadge status={job.status} />
+                  <Button
+                    disabled={job.status !== "failed" || retrying}
+                    onClick={retry}
+                  >
+                    {retrying ? "Retrying" : "Retry"}
+                  </Button>
+                </>
+              ) : null
+            }
+          />
         </div>
+      </div>
+      {error ? <Banner>{error}</Banner> : null}
+      {loading && !job ? <LoadingState label="Loading job" /> : null}
+      {job ? (
+        <>
+          <Panel className="p-4">
+            <dl className="grid gap-3 text-sm sm:grid-cols-2">
+              <Row label="Type" value={job.type} />
+              <Row label="Attempts" value={`${job.attemptsMade}/${job.maxAttempts}`} />
+              {job.createdBy !== undefined ? (
+                <Row
+                  label="Created by"
+                  value={job.createdBy ? `${job.createdBy.name} (${job.createdBy.email})` : "—"}
+                />
+              ) : null}
+              <Row label="Priority" value={job.priority ? String(job.priority) : "None"} />
+              <Row label="Delay" value={job.delayMs ? `${job.delayMs} ms` : "None"} />
+              <Row label="Scheduled" value={formatWhen(job.scheduledFor)} />
+              <Row label="Created" value={formatWhen(job.createdAt)} />
+              <Row label="Started" value={formatWhen(job.startedAt)} />
+              <Row label="Completed" value={formatWhen(job.completedAt)} />
+            </dl>
+          </Panel>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Block title="Payload" text={formatValue(job.payload)} />
+            <Block title="Result" text={formatValue(job.result)} />
+          </div>
+          <Block title="Error" text={job.error && job.error.length > 0 ? job.error : "—"} tone={job.error ? "danger" : "neutral"} />
+          <Panel>
+            <div className="border-b border-line px-4 py-3">
+              <h2 className="text-sm font-semibold">Attempts</h2>
+            </div>
+            {attempts.length === 0 ? (
+              <EmptyState title="No attempts yet." detail="The worker has not started this job." />
+            ) : (
+              <ol>
+                {attempts.map((attempt) => (
+                  <li key={attempt.id} className="border-b border-line px-4 py-3 last:border-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-medium">Attempt {attempt.attemptNumber}</span>
+                      <StatusBadge status={attempt.status} />
+                    </div>
+                    <p className="mt-1 text-sm text-muted">
+                      {formatWhen(attempt.startedAt)} to {formatWhen(attempt.completedAt)}
+                    </p>
+                    {attempt.error ? (
+                      <pre className="mt-2 whitespace-pre-wrap font-mono text-xs text-danger">{attempt.error}</pre>
+                    ) : null}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </Panel>
+        </>
       ) : null}
     </section>
   );
@@ -138,18 +166,32 @@ export function JobDetailPage() {
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className="grid grid-cols-[8rem_1fr] gap-3">
-      <dt className="text-zinc-500">{label}</dt>
-      <dd className="break-all text-zinc-900">{value}</dd>
+    <div>
+      <dt className="text-xs font-medium tracking-wide text-muted uppercase">{label}</dt>
+      <dd className="mt-1 break-all text-ink">{value}</dd>
     </div>
   );
 }
 
-function Block({ title, text }: { title: string; text: string }) {
+function Block({
+  title,
+  text,
+  tone = "neutral",
+}: {
+  title: string;
+  text: string;
+  tone?: "neutral" | "danger";
+}) {
   return (
-    <div>
-      <h2 className="text-sm font-semibold">{title}</h2>
-      <pre className="mt-2 overflow-x-auto rounded-lg border border-zinc-200 bg-white p-3 text-xs whitespace-pre-wrap">{text}</pre>
-    </div>
+    <Panel>
+      <div className="border-b border-line px-4 py-3">
+        <h2 className="text-sm font-semibold">{title}</h2>
+      </div>
+      <pre
+        className={`overflow-x-auto px-4 py-3 font-mono text-xs leading-5 whitespace-pre-wrap ${tone === "danger" ? "text-danger" : "text-ink"}`}
+      >
+        {text}
+      </pre>
+    </Panel>
   );
 }
