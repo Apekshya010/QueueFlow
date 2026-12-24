@@ -2,6 +2,7 @@ import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "./auth.js";
 import { Button } from "./ui/button.js";
+import { BrandLogo } from "./ui/brand.js";
 
 const links = [
   { to: "/", label: "Dashboard", end: true },
@@ -18,7 +19,7 @@ export function Shell() {
   return (
     <div className="min-h-screen bg-canvas text-ink md:grid md:grid-cols-[232px_minmax(0,1fr)]">
       <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-3 md:hidden">
-        <p className="text-sm font-semibold tracking-tight">QueueFlow</p>
+        <BrandLogo className="h-7 w-auto" />
         <Button
           variant="secondary"
           aria-expanded={menuOpen}
@@ -33,8 +34,8 @@ export function Shell() {
         className={`${menuOpen ? "flex" : "hidden"} min-h-0 flex-col border-b border-line bg-surface px-3 py-4 md:flex md:min-h-screen md:border-r md:border-b-0 md:py-5`}
       >
         <div className="hidden px-3 md:block">
-          <p className="text-sm font-semibold tracking-tight">QueueFlow</p>
-          <p className="mt-0.5 text-xs text-muted">Job processing</p>
+          <BrandLogo className="h-8 w-auto max-w-full" />
+          <p className="mt-2 text-xs text-muted">Job processing</p>
         </div>
         <nav className="mt-0 flex flex-col gap-0.5 md:mt-6">
           {links.map((link) => (

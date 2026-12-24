@@ -4,6 +4,7 @@ import { ApiError } from "../api.js";
 import { useAuth } from "../auth.js";
 import { Banner } from "../ui/banner.js";
 import { Button } from "../ui/button.js";
+import { BrandLogo } from "../ui/brand.js";
 import { Field, TextInput } from "../ui/field.js";
 
 export function Login() {
@@ -93,8 +94,8 @@ export function AccountScreen({
         className="w-full max-w-sm rounded-lg border border-line bg-surface p-6"
         onSubmit={onSubmit}
       >
-        <p className="text-xs font-medium tracking-wide text-accent uppercase">QueueFlow</p>
-        <h1 className="mt-2 text-xl font-semibold tracking-tight">{title}</h1>
+        <BrandLogo className="h-9 w-auto" />
+        <h1 className="mt-4 text-xl font-semibold tracking-tight">{title}</h1>
         <p className="mt-1 text-sm text-muted">Background jobs for your applications.</p>
         <div className="mt-6 grid gap-4">{children}</div>
         {error ? (

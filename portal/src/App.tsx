@@ -10,6 +10,7 @@ import { Settings } from "./pages/Settings.js";
 import { Users } from "./pages/Users.js";
 import { Workers } from "./pages/Workers.js";
 import { Shell } from "./shell.js";
+import { BrandMark } from "./ui/brand.js";
 
 export function App() {
   return (
@@ -74,7 +75,8 @@ function AdminOnly() {
 
 function Status({ children }: { children: string }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-canvas text-sm text-muted">
+    <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-canvas text-sm text-muted">
+      <BrandMark className="h-10 w-10" />
       {children}
     </div>
   );
