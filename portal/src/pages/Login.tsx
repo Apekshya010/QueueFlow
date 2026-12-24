@@ -1,7 +1,10 @@
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiError } from "../api.js";
 import { useAuth } from "../auth.js";
+import { Banner } from "../ui/banner.js";
+import { Button } from "../ui/button.js";
+import { Field, TextInput } from "../ui/field.js";
 
 export function Login() {
   const { login } = useAuth();
@@ -37,18 +40,32 @@ export function Login() {
       submitLabel="Log in"
       footer={
         <>
-          No account? <Link className="text-zinc-900 underline" to="/register">Register</Link>
+          No account?{" "}
+          <Link className="font-medium text-accent hover:text-accent-hover" to="/register">
+            Register
+          </Link>
         </>
       }
     >
-      <Field label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" />
-      <Field
-        label="Password"
-        type="password"
-        value={password}
-        onChange={setPassword}
-        autoComplete="current-password"
-      />
+      <Field label="Email" htmlFor="login-email">
+        <TextInput
+          id="login-email"
+          required
+          type="email"
+          value={email}
+          autoComplete="email"
+          className="w-full"
+          onChange={(event) => setEmail(event.target.value)}
+        />
+      </Field>
+      <Field label="Password" htmlFor="login-password">
+        <PasswordInput
+          id="login-password"
+          value={password}
+          autoComplete="current-password"
+          onChange={setPassword}
+        />
+      </Field>
     </AccountScreen>
   );
 }
@@ -71,73 +88,62 @@ export function AccountScreen({
   children: ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 px-4">
+    <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
       <form
-        className="w-full max-w-sm rounded-lg border border-zinc-200 bg-white p-6"
+        className="w-full max-w-sm rounded-lg border border-line bg-surface p-6"
         onSubmit={onSubmit}
       >
-        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-        <p className="mt-1 text-sm text-zinc-500">QueueFlow</p>
+        <p className="text-xs font-medium tracking-wide text-accent uppercase">QueueFlow</p>
+        <h1 className="mt-2 text-xl font-semibold tracking-tight">{title}</h1>
+        <p className="mt-1 text-sm text-muted">Background jobs for your applications.</p>
         <div className="mt-6 grid gap-4">{children}</div>
-        {error ? <p className="mt-4 text-sm text-red-700">{error}</p> : null}
-        <button
-          type="submit"
-          disabled={pending}
-          className="mt-6 w-full rounded-md bg-zinc-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
-        >
+        {error ? (
+          <div className="mt-4">
+            <Banner>{error}</Banner>
+          </div>
+        ) : null}
+        <Button type="submit" disabled={pending} className="mt-6 w-full">
           {pending ? "Please wait" : submitLabel}
-        </button>
-        <p className="mt-4 text-sm text-zinc-600">{footer}</p>
+        </Button>
+        <p className="mt-4 text-sm text-muted">{footer}</p>
       </form>
     </div>
   );
 }
 
-export function Field({
-  label,
-  type,
+export function PasswordInput({
+  id,
   value,
-  onChange,
   autoComplete,
+  onChange,
 }: {
-  label: string;
-  type: string;
+  id: string;
   value: string;
-  onChange: (value: string) => void;
   autoComplete: string;
+  onChange: (value: string) => void;
 }) {
-  const id = useId();
   const [visible, setVisible] = useState(false);
-  const isPassword = type === "password";
-  const inputType = isPassword && visible ? "text" : type;
 
   return (
-    <div className="grid gap-1 text-sm">
-      <label htmlFor={id} className="text-zinc-700">
-        {label}
-      </label>
-      <div className="relative">
-        <input
-          id={id}
-          required
-          type={inputType}
-          value={value}
-          autoComplete={autoComplete}
-          minLength={autoComplete === "new-password" ? 8 : undefined}
-          className={`w-full rounded-md border border-zinc-300 px-3 py-2 text-zinc-900 ${isPassword ? "pr-10" : ""}`}
-          onChange={(event) => onChange(event.target.value)}
-        />
-        {isPassword ? (
-          <button
-            type="button"
-            className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-zinc-500 hover:text-zinc-900"
-            aria-label={visible ? "Hide password" : "Show password"}
-            onClick={() => setVisible((current) => !current)}
-          >
-            {visible ? <EyeOffIcon /> : <EyeIcon />}
-          </button>
-        ) : null}
-      </div>
+    <div className="relative">
+      <TextInput
+        id={id}
+        required
+        type={visible ? "text" : "password"}
+        value={value}
+        autoComplete={autoComplete}
+        minLength={autoComplete === "new-password" ? 8 : undefined}
+          className="w-full pr-10"
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <button
+        type="button"
+        className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-muted hover:text-ink"
+        aria-label={visible ? "Hide password" : "Show password"}
+        onClick={() => setVisible((current) => !current)}
+      >
+        {visible ? <EyeOffIcon /> : <EyeIcon />}
+      </button>
     </div>
   );
 }

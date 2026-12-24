@@ -2,7 +2,8 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiError } from "../api.js";
 import { useAuth } from "../auth.js";
-import { AccountScreen, Field } from "./Login.js";
+import { Field, TextInput } from "../ui/field.js";
+import { AccountScreen, PasswordInput } from "./Login.js";
 
 export function Register() {
   const { register } = useAuth();
@@ -39,19 +40,43 @@ export function Register() {
       submitLabel="Create account"
       footer={
         <>
-          Already registered? <Link className="text-zinc-900 underline" to="/login">Log in</Link>
+          Already registered?{" "}
+          <Link className="font-medium text-accent hover:text-accent-hover" to="/login">
+            Log in
+          </Link>
         </>
       }
     >
-      <Field label="Name" type="text" value={name} onChange={setName} autoComplete="name" />
-      <Field label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" />
-      <Field
-        label="Password"
-        type="password"
-        value={password}
-        onChange={setPassword}
-        autoComplete="new-password"
-      />
+      <Field label="Name" htmlFor="register-name">
+        <TextInput
+          id="register-name"
+          required
+          type="text"
+          value={name}
+          autoComplete="name"
+          className="w-full"
+          onChange={(event) => setName(event.target.value)}
+        />
+      </Field>
+      <Field label="Email" htmlFor="register-email">
+        <TextInput
+          id="register-email"
+          required
+          type="email"
+          value={email}
+          autoComplete="email"
+          className="w-full"
+          onChange={(event) => setEmail(event.target.value)}
+        />
+      </Field>
+      <Field label="Password" htmlFor="register-password" hint="At least 8 characters.">
+        <PasswordInput
+          id="register-password"
+          value={password}
+          autoComplete="new-password"
+          onChange={setPassword}
+        />
+      </Field>
     </AccountScreen>
   );
 }

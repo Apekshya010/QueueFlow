@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { ApiError, api } from "../api.js";
 import { formatWhen } from "../job-types.js";
+import { StatusBadge } from "../status.js";
+import { Banner } from "../ui/banner.js";
+import { EmptyState, LoadingState } from "../ui/empty.js";
+import { PageHeader } from "../ui/page-header.js";
+import { Panel } from "../ui/panel.js";
 
 type WorkerRow = {
   id: string;
@@ -45,30 +50,46 @@ export function Workers() {
   }, []);
 
   return (
-    <section>
-      <h1 className="text-2xl font-semibold tracking-tight">Workers</h1>
-      <p className="mt-2 text-sm text-zinc-500">A worker is healthy when it was seen in the last 30 seconds.</p>
-      {error ? <p className="mt-4 text-sm text-red-700">{error}</p> : null}
+    <section className="grid gap-6">
+      <PageHeader
+        title="Workers"
+        description="A worker is healthy when it was seen in the last 30 seconds."
+      />
+      {error ? <Banner>{error}</Banner> : null}
       {workers ? (
-        <div className="mt-6 grid gap-3">
-          {workers.map((worker) => (
-            <article key={worker.id} className="rounded-lg border border-zinc-200 bg-white px-4 py-3 text-sm">
-              <div className="flex items-center justify-between gap-3">
-                <p className="font-medium">{worker.name}</p>
-                <span className={worker.healthy ? "text-emerald-800" : "text-red-700"}>
-                  {worker.healthy ? "Healthy" : "Unhealthy"}
-                </span>
-              </div>
-              <p className="mt-2 text-zinc-600">
-                pid {worker.pid} · concurrency {worker.concurrency}
-              </p>
-              <p className="text-zinc-600">Last seen {formatWhen(worker.lastSeenAt)}</p>
-            </article>
-          ))}
-          {workers.length === 0 ? <p className="text-sm text-zinc-500">No workers have reported yet.</p> : null}
-        </div>
+        <Panel>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-line bg-canvas/70 text-xs tracking-wide text-muted uppercase">
+                <tr>
+                  <th className="px-4 py-2.5 font-medium">Name</th>
+                  <th className="px-4 py-2.5 font-medium">Health</th>
+                  <th className="px-4 py-2.5 font-medium">PID</th>
+                  <th className="px-4 py-2.5 font-medium">Concurrency</th>
+                  <th className="px-4 py-2.5 font-medium">Last seen</th>
+                </tr>
+              </thead>
+              <tbody>
+                {workers.map((worker) => (
+                  <tr key={worker.id} className="border-b border-line last:border-0 hover:bg-accent-soft/50">
+                    <td className="px-4 py-2.5 font-medium">{worker.name}</td>
+                    <td className="px-4 py-2.5">
+                      <StatusBadge status={worker.healthy ? "healthy" : "unhealthy"} />
+                    </td>
+                    <td className="px-4 py-2.5 tabular-nums text-muted">{worker.pid}</td>
+                    <td className="px-4 py-2.5 tabular-nums text-muted">{worker.concurrency}</td>
+                    <td className="px-4 py-2.5 text-muted">{formatWhen(worker.lastSeenAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {workers.length === 0 ? (
+              <EmptyState title="No workers have reported yet." detail="Start the worker process to see it here." />
+            ) : null}
+          </div>
+        </Panel>
       ) : error ? null : (
-        <p className="mt-4 text-sm text-zinc-500">Loading workers</p>
+        <LoadingState label="Loading workers" />
       )}
     </section>
   );

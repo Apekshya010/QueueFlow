@@ -1,14 +1,20 @@
 const tones: Record<string, string> = {
-  waiting: "bg-zinc-100 text-zinc-700",
-  delayed: "bg-amber-50 text-amber-800",
-  active: "bg-sky-50 text-sky-800",
-  completed: "bg-emerald-50 text-emerald-800",
-  failed: "bg-red-50 text-red-800",
+  waiting: "bg-canvas text-muted",
+  delayed: "bg-warning-soft text-warning",
+  active: "bg-accent-soft text-accent",
+  completed: "bg-success-soft text-success",
+  failed: "bg-danger-soft text-danger",
+  healthy: "bg-success-soft text-success",
+  unhealthy: "bg-danger-soft text-danger",
+  paused: "bg-warning-soft text-warning",
+  running: "bg-success-soft text-success",
 };
 
 export function StatusBadge({ status }: { status: string }) {
   return (
-    <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${tones[status] ?? tones.waiting}`}>
+    <span
+      className={`inline-flex items-center rounded-sm px-1.5 py-0.5 text-xs font-medium capitalize ${tones[status] ?? tones.waiting}`}
+    >
       {status}
     </span>
   );

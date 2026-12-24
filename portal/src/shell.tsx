@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "./auth.js";
+import { Button } from "./ui/button.js";
 
 const links = [
   { to: "/", label: "Dashboard", end: true },
@@ -11,42 +13,66 @@ const links = [
 
 export function Shell() {
   const { user, logout } = useAuth();
+  const [menuOpen, setMenuOpen] = useState(false);
 
   return (
-    <div className="grid min-h-screen grid-cols-[220px_1fr] bg-zinc-50 text-zinc-900">
-      <aside className="flex min-h-screen flex-col border-r border-zinc-200 bg-white px-4 py-6">
-        <p className="px-3 text-sm font-semibold">QueueFlow</p>
-        <nav className="mt-6 flex flex-col gap-1">
+    <div className="min-h-screen bg-canvas text-ink md:grid md:grid-cols-[232px_minmax(0,1fr)]">
+      <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-3 md:hidden">
+        <p className="text-sm font-semibold tracking-tight">QueueFlow</p>
+        <Button
+          variant="secondary"
+          aria-expanded={menuOpen}
+          aria-controls="app-nav"
+          onClick={() => setMenuOpen((open) => !open)}
+        >
+          {menuOpen ? "Close" : "Menu"}
+        </Button>
+      </header>
+      <aside
+        id="app-nav"
+        className={`${menuOpen ? "flex" : "hidden"} min-h-0 flex-col border-b border-line bg-surface px-3 py-4 md:flex md:min-h-screen md:border-r md:border-b-0 md:py-5`}
+      >
+        <div className="hidden px-3 md:block">
+          <p className="text-sm font-semibold tracking-tight">QueueFlow</p>
+          <p className="mt-0.5 text-xs text-muted">Job processing</p>
+        </div>
+        <nav className="mt-0 flex flex-col gap-0.5 md:mt-6">
           {links.map((link) => (
             <NavLink
               key={link.to}
               to={link.to}
               end={link.end}
               className={({ isActive }) => navClass(isActive)}
+              onClick={() => setMenuOpen(false)}
             >
               {link.label}
             </NavLink>
           ))}
           {user?.role === "admin" ? (
-            <NavLink to="/users" className={({ isActive }) => navClass(isActive)}>
+            <NavLink
+              to="/users"
+              className={({ isActive }) => navClass(isActive)}
+              onClick={() => setMenuOpen(false)}
+            >
               Users
             </NavLink>
           ) : null}
         </nav>
-        <div className="mt-auto border-t border-zinc-200 pt-4">
-          <p className="truncate px-3 text-xs text-zinc-500">{user?.email}</p>
-          <button
-            type="button"
-            className="mt-2 w-full rounded-md px-3 py-2 text-left text-sm text-zinc-700 hover:bg-zinc-50"
+        <div className="mt-4 border-t border-line pt-3 md:mt-auto">
+          <p className="truncate px-3 text-xs text-muted">{user?.name}</p>
+          <p className="truncate px-3 text-xs text-faint">{user?.email}</p>
+          <Button
+            variant="ghost"
+            className="mt-2 w-full justify-start"
             onClick={() => {
               void logout();
             }}
           >
             Log out
-          </button>
+          </Button>
         </div>
       </aside>
-      <main className="px-8 py-8">
+      <main className="min-w-0 px-4 py-6 md:px-8 md:py-7">
         <Outlet />
       </main>
     </div>
@@ -55,6 +81,6 @@ export function Shell() {
 
 function navClass(isActive: boolean): string {
   return isActive
-    ? "rounded-md bg-zinc-100 px-3 py-2 text-sm font-medium text-zinc-900"
-    : "rounded-md px-3 py-2 text-sm text-zinc-600 hover:bg-zinc-50";
+    ? "rounded-md bg-accent-soft px-3 py-2 text-sm font-medium text-accent"
+    : "rounded-md px-3 py-2 text-sm text-muted hover:bg-canvas hover:text-ink";
 }

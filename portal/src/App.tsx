@@ -74,7 +74,7 @@ function AdminOnly() {
 
 function Status({ children }: { children: string }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 text-sm text-zinc-500">
+    <div className="flex min-h-screen items-center justify-center bg-canvas text-sm text-muted">
       {children}
     </div>
   );
