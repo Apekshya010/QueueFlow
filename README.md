@@ -100,15 +100,19 @@ $env:RUN_INTEGRATION = "1"
 npm test
 ```
 
-The integration test registers a user, submits `SEND_EMAIL`, starts a worker, and waits until that row is `completed`. It deletes the user and the job when it finishes. Leave `RUN_INTEGRATION` unset for the Docker-free run.
+The integration test registers a user, reads the verification link from Mailpit, logs in, submits `SEND_EMAIL`, starts a worker, and waits until that row is `completed`. It deletes the user and the job when it finishes. Leave `RUN_INTEGRATION` unset for the Docker-free run. Mailpit must be running on port 8025.
 
 ## Authentication
 
-`JWT_SECRET` must be at least 16 characters. Register and login return a bearer token that expires in 8 hours. The token payload is `sub` (user id) and `role` (`ADMIN` or `DEVELOPER`). Send it as `Authorization: Bearer <token>`.
+`JWT_SECRET` must be at least 16 characters. Login returns a bearer token that expires in 8 hours. The token payload is `sub` (user id) and `role` (`ADMIN` or `DEVELOPER`). Send it as `Authorization: Bearer <token>`.
 
-`POST /api/auth/register` creates a developer. Body: `name`, `email`, `password` (8 to 72 characters). Email is stored lowercase. A duplicate email is HTTP 409. The response is HTTP 201 with `{ token, user }`. `user` has `id`, `name`, `email`, `role` (`developer` or `admin`), and `createdAt`.
+`POST /api/auth/register` creates an unverified developer. Body: `name`, `email`, `password` (8 to 72 characters). Email is stored lowercase. A duplicate email is HTTP 409. The response is HTTP 201 with `{ email }` and no session. QueueFlow emails a link to `{APP_URL}/verify-email?token=...`. In development that mail is in Mailpit at http://127.0.0.1:8025.
 
-`POST /api/auth/login` checks the email and password. The response is HTTP 200 with the same `{ token, user }` shape. An unknown email or a wrong password is HTTP 401 with `Invalid email or password`.
+`POST /api/auth/verify-email` accepts `{ "token": "..." }`. A valid unused token marks the account verified. An invalid or expired token is HTTP 400.
+
+`POST /api/auth/resend-verification` accepts `{ "email": "..." }`. The response is always HTTP 200 with the same message, whether or not the account exists.
+
+`POST /api/auth/login` checks the email and password. The response is HTTP 200 with `{ token, user }`. `user` has `id`, `name`, `email`, `role` (`developer` or `admin`), and `createdAt`. An unknown email or a wrong password is HTTP 401 with `Invalid email or password`. A correct password on an unverified account is HTTP 403 with `Verify your email before logging in`.
 
 `GET /api/auth/me` returns the user for that token. A missing or invalid token is HTTP 401. The user is loaded from PostgreSQL, so the role matches the database.
 
@@ -126,6 +130,8 @@ npm run seed
 
 ```powershell
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/auth/register -ContentType "application/json" -Body '{"name":"Ada Developer","email":"ada@example.com","password":"password123"}'
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/auth/verify-email -ContentType "application/json" -Body '{"token":"<token-from-mailpit>"}'
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/auth/login -ContentType "application/json" -Body '{"email":"ada@example.com","password":"password123"}'
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/auth/login -ContentType "application/json" -Body '{"email":"admin@queueflow.local","password":"change-me-admin"}'
 curl.exe http://127.0.0.1:3000/api/auth/me -H "Authorization: Bearer <token>"
 curl.exe -X POST http://127.0.0.1:3000/api/auth/logout

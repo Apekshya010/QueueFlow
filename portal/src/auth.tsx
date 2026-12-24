@@ -19,7 +19,7 @@ type AuthContextValue = {
   user: User | null;
   ready: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (input: { name: string; email: string; password: string }) => Promise<void>;
+  register: (input: { name: string; email: string; password: string }) => Promise<string>;
   logout: () => Promise<void>;
 };
 
@@ -86,13 +86,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(body.data.user);
   }
 
-  async function register(input: { name: string; email: string; password: string }): Promise<void> {
-    const body = await api<SessionResponse>("/api/auth/register", {
+  async function register(input: { name: string; email: string; password: string }): Promise<string> {
+    const body = await api<{ data: { email: string } }>("/api/auth/register", {
       method: "POST",
       body: JSON.stringify(input),
     });
-    setToken(body.data.token);
-    setUser(body.data.user);
+    return body.data.email;
   }
 
   async function logout(): Promise<void> {

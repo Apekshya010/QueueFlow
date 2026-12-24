@@ -20,16 +20,37 @@ enum JobStatus {
   FAILED
 }
 
+enum AuthTokenPurpose {
+  VERIFY
+  RESET
+}
+
 model User {
-  id           String   @id @default(uuid()) @db.Uuid
-  name         String
-  email        String   @unique
-  passwordHash String   @map("password_hash")
-  role         Role
-  createdAt    DateTime @default(now()) @map("created_at")
-  jobs         Job[]
+  id              String      @id @default(uuid()) @db.Uuid
+  name            String
+  email           String      @unique
+  passwordHash    String      @map("password_hash")
+  role            Role
+  emailVerifiedAt DateTime?   @map("email_verified_at")
+  createdAt       DateTime    @default(now()) @map("created_at")
+  jobs            Job[]
+  authTokens      AuthToken[]
 
   @@map("users")
+}
+
+model AuthToken {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  purpose   AuthTokenPurpose
+  tokenHash String           @unique @map("token_hash")
+  expiresAt DateTime         @map("expires_at")
+  usedAt    DateTime?        @map("used_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@map("auth_tokens")
 }
 
 model Job {

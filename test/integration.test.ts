@@ -64,11 +64,36 @@ describe.skipIf(!enabled)("SEND_EMAIL integration", () => {
         }),
       );
 
-      userId = registered.data?.user?.id;
-      const token = registered.data?.token;
-
-      if (registered.status !== 201 || !token || !userId) {
+      if (registered.status !== 201) {
         throw new Error(`Register failed (${registered.status}): ${registered.raw}`);
+      }
+
+      const verifyToken = await readVerificationToken(email);
+      const verified = await readJson(
+        await fetch(`${base}/api/auth/verify-email`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ token: verifyToken }),
+        }),
+      );
+
+      if (verified.status !== 200) {
+        throw new Error(`Verify failed (${verified.status}): ${verified.raw}`);
+      }
+
+      const loggedIn = await readJson(
+        await fetch(`${base}/api/auth/login`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email, password }),
+        }),
+      );
+
+      userId = loggedIn.data?.user?.id;
+      const token = loggedIn.data?.token;
+
+      if (loggedIn.status !== 200 || !token || !userId) {
+        throw new Error(`Login failed (${loggedIn.status}): ${loggedIn.raw}`);
       }
 
       const submitted = await readJson(
@@ -152,6 +177,34 @@ function listen(app: import("express").Express): Promise<Server> {
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function readVerificationToken(email: string): Promise<string> {
+  const deadline = Date.now() + 10_000;
+
+  while (Date.now() < deadline) {
+    const response = await fetch("http://127.0.0.1:8025/api/v1/search?query=" + encodeURIComponent(`to:${email}`));
+
+    if (response.ok) {
+      const body = (await response.json()) as { messages?: Array<{ ID?: string }> };
+      const id = body.messages?.[0]?.ID;
+
+      if (id) {
+        const detail = await fetch(`http://127.0.0.1:8025/api/v1/message/${id}`);
+        const message = (await detail.json()) as { Text?: string; HTML?: string };
+        const source = `${message.Text ?? ""}\n${message.HTML ?? ""}`;
+        const match = source.match(/token=([a-f0-9]+)/);
+
+        if (match?.[1]) {
+          return match[1];
+        }
+      }
+    }
+
+    await delay(200);
+  }
+
+  throw new Error(`Mailpit did not receive a verification email for ${email}`);
 }
 
 async function readJson(response: Response): Promise<{

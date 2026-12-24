@@ -6,9 +6,15 @@ import {
   loginUser,
   parseLogin,
   parseRegister,
+  parseResend,
+  parseVerify,
   registerUser,
+  resendVerification,
+  verifyEmail,
   type LoginInput,
   type RegisterInput,
+  type ResendInput,
+  type VerifyInput,
 } from "./auth.service.js";
 
 export function postRegister(req: Request, res: Response, next: NextFunction): void {
@@ -17,21 +23,16 @@ export function postRegister(req: Request, res: Response, next: NextFunction): v
   try {
     input = parseRegister(req.body);
   } catch (error) {
-    if (error instanceof ZodError) {
-      next(new HttpError(400, validationMessage(error)));
-      return;
-    }
-
-    next(error);
+    next(toHttpError(error));
     return;
   }
 
   registerUser(input)
-    .then((session) => {
+    .then((result) => {
       res.status(201).json({
         success: true,
-        message: "User registered",
-        data: session,
+        message: "Check your email to verify your account",
+        data: result,
       });
     })
     .catch(next);
@@ -43,12 +44,7 @@ export function postLogin(req: Request, res: Response, next: NextFunction): void
   try {
     input = parseLogin(req.body);
   } catch (error) {
-    if (error instanceof ZodError) {
-      next(new HttpError(400, validationMessage(error)));
-      return;
-    }
-
-    next(error);
+    next(toHttpError(error));
     return;
   }
 
@@ -58,6 +54,46 @@ export function postLogin(req: Request, res: Response, next: NextFunction): void
         success: true,
         message: "Logged in",
         data: session,
+      });
+    })
+    .catch(next);
+}
+
+export function postVerifyEmail(req: Request, res: Response, next: NextFunction): void {
+  let input: VerifyInput;
+
+  try {
+    input = parseVerify(req.body);
+  } catch (error) {
+    next(toHttpError(error));
+    return;
+  }
+
+  verifyEmail(input)
+    .then(() => {
+      res.status(200).json({
+        success: true,
+        message: "Email verified. You can log in now.",
+      });
+    })
+    .catch(next);
+}
+
+export function postResendVerification(req: Request, res: Response, next: NextFunction): void {
+  let input: ResendInput;
+
+  try {
+    input = parseResend(req.body);
+  } catch (error) {
+    next(toHttpError(error));
+    return;
+  }
+
+  resendVerification(input)
+    .then((message) => {
+      res.status(200).json({
+        success: true,
+        message,
       });
     })
     .catch(next);
@@ -79,6 +115,14 @@ export function getMe(req: Request, res: Response, next: NextFunction): void {
       });
     })
     .catch(next);
+}
+
+function toHttpError(error: unknown): unknown {
+  if (error instanceof ZodError) {
+    return new HttpError(400, validationMessage(error));
+  }
+
+  return error;
 }
 
 function validationMessage(error: ZodError): string {

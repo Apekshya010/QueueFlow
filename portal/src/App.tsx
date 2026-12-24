@@ -2,10 +2,12 @@ import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { useAuth } from "./auth.js";
 import { Dashboard } from "./pages/Dashboard.js";
 import { JobDetailPage } from "./pages/JobDetail.js";
+import { CheckEmail } from "./pages/CheckEmail.js";
 import { Jobs } from "./pages/Jobs.js";
 import { Login } from "./pages/Login.js";
 import { Queues } from "./pages/Queues.js";
 import { Register } from "./pages/Register.js";
+import { VerifyEmail } from "./pages/VerifyEmail.js";
 import { Settings } from "./pages/Settings.js";
 import { Users } from "./pages/Users.js";
 import { Workers } from "./pages/Workers.js";
@@ -15,9 +17,11 @@ import { BrandMark } from "./ui/brand.js";
 export function App() {
   return (
     <Routes>
+      <Route path="/verify-email" element={<VerifyEmail />} />
       <Route element={<GuestOnly />}>
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
+        <Route path="/check-email" element={<CheckEmail />} />
       </Route>
       <Route element={<RequireAuth />}>
         <Route element={<Shell />}>

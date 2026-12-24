@@ -34,12 +34,14 @@ async function main(): Promise<void> {
       name: "QueueFlow Admin",
       passwordHash,
       role: "ADMIN",
+      emailVerifiedAt: new Date(),
     },
     create: {
       name: "QueueFlow Admin",
       email,
       passwordHash,
       role: "ADMIN",
+      emailVerifiedAt: new Date(),
     },
   });
 

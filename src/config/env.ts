@@ -16,7 +16,7 @@ const envSchema = z.object({
   WORKER_LOCK_DURATION_MS: z.coerce.number().int().min(1000).max(600_000).default(30_000),
   WORKER_STALLED_INTERVAL_MS: z.coerce.number().int().min(100).max(600_000).default(15_000),
   JWT_SECRET: z.string().min(16),
-  APP_URL: z.url().default("http://127.0.0.1:5173"),
+  APP_URL: z.url().default("http://localhost:5173"),
   MAIL_FROM: z.string().trim().min(1).default("QueueFlow <noreply@queueflow.local>"),
   MAIL_HOST: z.string().trim().min(1).default("127.0.0.1"),
   MAIL_PORT: z.coerce.number().int().min(1).max(65535).default(1025),

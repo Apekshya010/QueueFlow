@@ -67,6 +67,16 @@ export function Login() {
           onChange={setPassword}
         />
       </Field>
+      {error === "Verify your email before logging in" ? (
+        <p className="mt-3 text-sm text-muted">
+          <Link
+            className="font-medium text-accent hover:text-accent-hover"
+            to={`/check-email?email=${encodeURIComponent(email)}`}
+          >
+            Resend verification email
+          </Link>
+        </p>
+      ) : null}
     </AccountScreen>
   );
 }

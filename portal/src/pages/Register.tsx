@@ -20,8 +20,8 @@ export function Register() {
     setPending(true);
 
     register({ name, email, password })
-      .then(() => {
-        navigate("/", { replace: true });
+      .then((registeredEmail) => {
+        navigate(`/check-email?email=${encodeURIComponent(registeredEmail)}`, { replace: true });
       })
       .catch((caught: unknown) => {
         setError(caught instanceof ApiError ? caught.message : "Could not register.");
