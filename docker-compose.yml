@@ -9,6 +9,11 @@ x-app-env: &app-env
   WORKER_CONCURRENCY: "5"
   WORKER_LOCK_DURATION_MS: "30000"
   WORKER_STALLED_INTERVAL_MS: "15000"
+  APP_URL: http://127.0.0.1:3000
+  MAIL_FROM: QueueFlow <noreply@queueflow.local>
+  MAIL_TRANSPORT: smtp
+  MAIL_HOST: mailpit
+  MAIL_PORT: "1025"
 
 services:
   postgres:
@@ -39,6 +44,17 @@ services:
       timeout: 5s
       retries: 10
 
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   api:
     build: .
     environment:
@@ -49,6 +65,8 @@ services:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      mailpit:
         condition: service_healthy
     healthcheck:
       test:
@@ -75,6 +93,8 @@ services:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      mailpit:
         condition: service_healthy
     restart: unless-stopped
 

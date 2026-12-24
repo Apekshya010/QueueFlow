@@ -15,7 +15,7 @@ From the project root:
 docker compose up --build
 ```
 
-That builds one image and starts Postgres, Redis, the API, and the worker. The API applies migrations and seeds the admin before it listens. The worker starts after `GET /ready` is healthy. The same image serves the built portal, so open http://127.0.0.1:3000.
+That builds one image and starts Postgres, Redis, Mailpit, the API, and the worker. The API applies migrations and seeds the admin before it listens. The worker starts after `GET /ready` is healthy. The same image serves the built portal, so open http://127.0.0.1:3000. Local mail goes to Mailpit. Open http://127.0.0.1:8025 to read it.
 
 Log in as `admin@queueflow.local` / `change-me-admin`. Submit one job of each type: `SEND_EMAIL`, `CSV_PROCESSING`, `GENERATE_REPORT`, and `DATA_PROCESSING`. Each row reaches `completed`.
 
@@ -29,12 +29,14 @@ The Compose API publishes port 3000. Stop it before running the API on the host.
 
 ```powershell
 Copy-Item .env.example .env
-docker compose up -d postgres redis
+docker compose up -d postgres redis mailpit
 npm install
 npx prisma generate
 npx prisma migrate dev
 npm run dev
 ```
+
+Account mail uses Mailpit in development. After Mailpit is up, send a test message with `npm run mail:test` and open http://127.0.0.1:8025. Production sends through Resend and requires `RESEND_API_KEY` and `MAIL_FROM`.
 
 In a second terminal, start the worker. It picks up queued jobs and writes their status back to PostgreSQL.
 

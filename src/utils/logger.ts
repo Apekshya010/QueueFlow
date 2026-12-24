@@ -17,6 +17,8 @@ const REDACT_PATHS = [
   "headers.authorization",
   "*.headers.authorization",
   "req.headers.authorization",
+  "RESEND_API_KEY",
+  "*.RESEND_API_KEY",
 ];
 
 export type JobOutcome =
